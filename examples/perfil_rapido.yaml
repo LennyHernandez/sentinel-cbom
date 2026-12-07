@@ -1,0 +1,19 @@
+name: perfil_rapido
+scope_allowlist_path: ../scope_allowlist.json
+execution_order:
+  - nmap
+  - httpx
+  - tls
+  - zap
+nmap:
+  enabled: true
+  timeout_seconds: 30
+httpx:
+  enabled: false
+  timeout_seconds: 15
+tls:
+  enabled: false
+  timeout_seconds: 15
+zap:
+  enabled: false
+  timeout_seconds: 60

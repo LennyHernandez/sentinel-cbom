@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel AI Audit Report — {{ target }}</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #172033; background: #f4f6fa; }
+    body { margin: 0; padding: 2rem; }
+    main { max-width: 1080px; margin: auto; }
+    h1, h2, h3 { color: #13213a; }
+    .card { background: #fff; border: 1px solid #dce2ec; border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
+    .muted { color: #536179; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #e4e9f1; padding: .65rem; text-align: left; vertical-align: top; }
+    th { background: #f7f9fc; }
+    .severity { font-weight: 700; }
+    .CRITICAL { color: #991b1b; }
+    .HIGH { color: #c2410c; }
+    .MEDIUM { color: #a16207; }
+    .LOW { color: #1d4ed8; }
+    .INFO { color: #475569; }
+    .finding { break-inside: avoid; }
+    code { overflow-wrap: anywhere; }
+    footer { border-top: 1px solid #cbd5e1; margin-top: 2rem; padding-top: 1rem; }
+    @media print { body { padding: 0; background: #fff; } .card { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="muted">Sentinel AI · Security Audit Report</p>
+    <h1>Audit report</h1>
+    <p><strong>Target:</strong> {{ target }}</p>
+  </header>
+
+  <section class="card" aria-labelledby="executive-summary">
+    <h2 id="executive-summary">Executive summary</h2>
+    <p>{{ executive_summary }}</p>
+  </section>
+
+  <section class="card" aria-labelledby="severity-summary">
+    <h2 id="severity-summary">Severity summary</h2>
+    <table>
+      <thead><tr><th>Severity</th><th>Findings</th></tr></thead>
+      <tbody>
+      {% for severity, count in severity_counts.items() %}
+        <tr><td class="severity {{ severity }}">{{ severity }}</td><td>{{ count }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="detailed-findings">
+    <h2 id="detailed-findings">Detailed findings ({{ findings|length }})</h2>
+    {% if findings %}
+      {% for item in findings %}
+      <article class="card finding">
+        <h3>{{ loop.index }}. {{ item.risk.title }}</h3>
+        <p class="severity {{ item.risk.severity.value }}">
+          {{ item.risk.severity.value }} · base score {{ item.risk.base_score }}
+        </p>
+        <p>{{ item.risk.description }}</p>
+        <table>
+          <tbody>
+            <tr><th>Asset</th><td>{{ item.risk.asset|join(", ") }}</td></tr>
+            <tr><th>Service</th><td>{{ item.risk.service or "Not identified" }}</td></tr>
+            <tr><th>Port</th><td>{{ item.risk.port }}/{{ item.risk.protocol }}</td></tr>
+            {% if item.risk.observed_version %}
+            <tr><th>Observed version</th><td>{{ item.risk.observed_version }}</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+        <h4>Business impact</h4>
+        <p>{{ item.analysis.business_impact }}</p>
+        <h4>Remediation</h4>
+        <ul>
+        {% for step in item.analysis.remediation_steps %}
+          <li>{{ step }}</li>
+        {% endfor %}
+        </ul>
+        <h4>Verification</h4>
+        <p>{{ item.analysis.verification_command }}</p>
+        <h4>Mapped controls</h4>
+        {% if item.risk.controls %}
+        <ul>
+        {% for control in item.risk.controls %}
+          <li>
+            <strong>{{ control.framework }} {{ control.control_id }} — {{ control.title }}</strong>:
+            {{ control.rationale }}
+          </li>
+        {% endfor %}
+        </ul>
+        {% else %}
+        <p>No controls mapped.</p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    {% else %}
+      <p class="card">No findings were produced from the supplied evidence.</p>
+    {% endif %}
+  </section>
+
+  <footer>
+    <p>Evidence integrity · SHA-256</p>
+    <code>{{ evidence_sha256 }}</code>
+    <p class="muted">This report reflects only the supplied scan evidence and deterministic analysis.</p>
+  </footer>
+</main>
+</body>
+</html>

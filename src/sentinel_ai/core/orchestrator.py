@@ -1,0 +1,52 @@
+from collections.abc import Sequence
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
+
+from sentinel_ai.analysis.evidence import EvidenceCollector, EvidenceRecord
+from sentinel_ai.core.config import AuditProfile, ScannerModule, load_profile
+from sentinel_ai.core.execution import ScanResult, resolve_and_authorize_target
+from sentinel_ai.scope.authorization import ScopeManager
+
+
+class AuditPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorized_target: str
+    resolved_addresses: tuple[str, ...]
+    engagement_id: str
+    scanner_order: tuple[ScannerModule, ...]
+    timeouts: dict[ScannerModule, float]
+
+
+class Orchestrator:
+    def __init__(self, profile: AuditProfile) -> None:
+        self.profile = profile
+        self.scope_manager = ScopeManager(profile.scope_allowlist_path)
+        self.evidence_collector = EvidenceCollector()
+
+    @classmethod
+    def from_profile(cls, profile_path: str | Path) -> "Orchestrator":
+        return cls(load_profile(profile_path))
+
+    def build_plan(self, target: str) -> AuditPlan:
+        resolved_addresses = resolve_and_authorize_target(target, self.scope_manager)
+        normalized_target = self.scope_manager.authorize_target(target)
+        scanner_order = self.profile.enabled_modules
+        timeouts = {
+            module: getattr(self.profile, module).timeout_seconds
+            for module in scanner_order
+        }
+        return AuditPlan(
+            authorized_target=normalized_target,
+            resolved_addresses=resolved_addresses,
+            engagement_id=self.scope_manager.allowlist.engagement_id,
+            scanner_order=scanner_order,
+            timeouts=timeouts,
+        )
+
+    def collect_results(
+        self,
+        results: Sequence[ScanResult],
+    ) -> tuple[EvidenceRecord, ...]:
+        return tuple(self.evidence_collector.collect(result) for result in results)

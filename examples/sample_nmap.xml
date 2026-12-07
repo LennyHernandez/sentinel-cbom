@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<nmaprun scanner="nmap" args="sample evidence">
+  <host>
+    <status state="up" />
+    <address addr="127.0.0.1" addrtype="ipv4" />
+    <hostnames>
+      <hostname name="localhost" type="user" />
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="8080">
+        <state state="open" reason="syn-ack" />
+        <service name="http" method="table" />
+      </port>
+    </ports>
+  </host>
+</nmaprun>

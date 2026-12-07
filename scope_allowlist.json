@@ -1,0 +1,10 @@
+{
+  "engagement_id": "LAB-LOCAL-001",
+  "authorized_by": "Lenny Hernandez",
+  "allowed_targets": [
+    "127.0.0.1",
+    "::1",
+    "localhost",
+    "scanme.nmap.org"
+  ]
+}
