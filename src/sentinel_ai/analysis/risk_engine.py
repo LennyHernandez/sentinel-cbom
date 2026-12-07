@@ -1,9 +1,13 @@
 import re
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel_ai.analysis.evidence import EvidenceRecord, HostEvidence, PortEvidence
+from sentinel_ai.scanners.httpx import HTTPXAnalysis
+from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
 
 
 class Severity(StrEnum):
@@ -157,12 +161,226 @@ _VERSION_TOKEN = re.compile(r"^v?(\d+(?:\.\d+)+(?:[a-z]\d*)?)", re.IGNORECASE)
 class RiskEngine:
     """Deterministic, evidence-based risk rules; scores are not CVSS ratings."""
 
-    def evaluate(self, evidence: EvidenceRecord) -> RiskReport:
+    def evaluate(
+        self,
+        evidence: EvidenceRecord,
+        tls_analysis: TLSAnalysis | None = None,
+        http_analysis: HTTPXAnalysis | None = None,
+        zap_analysis: ZAPAnalysis | None = None,
+    ) -> RiskReport:
         findings: list[RiskFinding] = []
         for host in evidence.normalized_output.hosts:
             findings.extend(self._evaluate_host(host))
+        if tls_analysis is not None:
+            findings.extend(self._evaluate_tls_analysis(tls_analysis))
+        if http_analysis is not None:
+            findings.extend(self._evaluate_http_analysis(http_analysis))
+        if zap_analysis is not None:
+            findings.extend(self._evaluate_zap_analysis(zap_analysis))
 
         return RiskReport(target=evidence.target, findings=tuple(findings))
+
+    @staticmethod
+    def _evaluate_http_analysis(analysis: HTTPXAnalysis) -> list[RiskFinding]:
+        if analysis.status_code is None:
+            return []
+
+        headers = {
+            header.name.casefold(): header
+            for header in analysis.security_headers
+        }
+        content_security_policy = headers.get("content-security-policy")
+        has_frame_ancestors = (
+            content_security_policy is not None
+            and content_security_policy.value is not None
+            and any(
+                directive.strip().casefold() == "frame-ancestors"
+                or directive.strip().casefold().startswith("frame-ancestors ")
+                for directive in content_security_policy.value.split(";")
+            )
+        )
+        final_scheme = urlsplit(analysis.final_url).scheme
+        missing_headers: list[tuple[str, str, Severity, int, str]] = []
+
+        if final_scheme == "https" and not headers["strict-transport-security"].present:
+            missing_headers.append(
+                (
+                    "http_missing_hsts",
+                    "Strict-Transport-Security header missing",
+                    Severity.MEDIUM,
+                    55,
+                    "The HTTPS response does not include Strict-Transport-Security.",
+                )
+            )
+        if not headers["content-security-policy"].present:
+            missing_headers.append(
+                (
+                    "http_missing_csp",
+                    "Content-Security-Policy header missing",
+                    Severity.MEDIUM,
+                    55,
+                    "The response does not include a Content-Security-Policy header.",
+                )
+            )
+        if not headers["x-frame-options"].present and not has_frame_ancestors:
+            missing_headers.append(
+                (
+                    "http_missing_frame_protection",
+                    "Clickjacking protection header missing",
+                    Severity.LOW,
+                    30,
+                    "Neither X-Frame-Options nor a CSP frame-ancestors directive was observed.",
+                )
+            )
+        if not headers["x-content-type-options"].present:
+            missing_headers.append(
+                (
+                    "http_missing_nosniff",
+                    "X-Content-Type-Options header missing",
+                    Severity.LOW,
+                    30,
+                    "The response does not include X-Content-Type-Options: nosniff.",
+                )
+            )
+        if (
+            urlsplit(analysis.initial_url).scheme == "http"
+            and not any(
+                redirect.followed
+                and urlsplit(redirect.from_url).scheme == "http"
+                and urlsplit(redirect.to_url).scheme == "https"
+                for redirect in analysis.redirects
+            )
+        ):
+            missing_headers.append(
+                (
+                    "http_no_https_redirect",
+                    "HTTP does not redirect to HTTPS",
+                    Severity.MEDIUM,
+                    55,
+                    "The observed HTTP response did not redirect the target to HTTPS.",
+                )
+            )
+
+        port = 443 if final_scheme == "https" else 80
+        return [
+            _web_finding(
+                target=analysis.target,
+                port=port,
+                rule_id=rule_id,
+                title=title,
+                severity=severity,
+                score=score,
+                description=description,
+            )
+            for rule_id, title, severity, score, description in missing_headers
+        ]
+
+    @staticmethod
+    def _evaluate_zap_analysis(analysis: ZAPAnalysis) -> list[RiskFinding]:
+        return [_zap_finding(analysis.target, alert) for alert in analysis.alerts]
+
+    @staticmethod
+    def _evaluate_tls_analysis(analysis: TLSAnalysis) -> list[RiskFinding]:
+        findings: list[RiskFinding] = []
+        legacy_versions = {"TLSv1", "TLSv1.0", "TLSv1.1"}
+        observed_legacy_versions = set(analysis.legacy_protocols_supported)
+        if analysis.tls_version in legacy_versions:
+            observed_legacy_versions.add(analysis.tls_version)
+        if observed_legacy_versions:
+            legacy_version_list = ", ".join(sorted(observed_legacy_versions))
+            findings.append(
+                _tls_finding(
+                    analysis,
+                    rule_id="tls_legacy_protocol",
+                    title="Legacy TLS protocol negotiated",
+                    severity=Severity.HIGH,
+                    score=80,
+                    description=(
+                        f"The endpoint negotiated {legacy_version_list}, a deprecated "
+                        "protocol version that does not meet current transport-security "
+                        "expectations."
+                    ),
+                    observed_version=legacy_version_list,
+                )
+            )
+
+        if analysis.certificate_expired is True:
+            findings.append(
+                _tls_finding(
+                    analysis,
+                    rule_id="tls_expired_certificate",
+                    title="TLS certificate is expired",
+                    severity=Severity.HIGH,
+                    score=80,
+                    description=(
+                        "Certificate validation failed because the peer certificate "
+                        "is outside its validity period."
+                    ),
+                )
+            )
+        elif analysis.certificate_valid is False:
+            findings.append(
+                _tls_finding(
+                    analysis,
+                    rule_id="tls_invalid_certificate",
+                    title="TLS certificate validation failed",
+                    severity=Severity.HIGH,
+                    score=80,
+                    description=(
+                        "The certificate chain or hostname did not pass the default "
+                        "trust and identity checks."
+                    ),
+                )
+            )
+
+        weak_cipher = analysis.weak_cipher_suite
+        if weak_cipher is None and analysis.status == "established":
+            weak_cipher = analysis.cipher_suite
+        if _is_weak_cipher(weak_cipher):
+            findings.append(
+                _tls_finding(
+                    analysis,
+                    rule_id="tls_weak_cipher",
+                    title="Weak TLS cipher suite negotiated",
+                    severity=Severity.MEDIUM,
+                    score=60,
+                    description=(
+                        f"The negotiated cipher suite {weak_cipher} uses a "
+                        "deprecated or weak cryptographic algorithm."
+                    ),
+                    observed_version=weak_cipher,
+                )
+            )
+
+        tls_service_confirmed = (
+            analysis.tls_service_confirmed
+            if analysis.tls_service_confirmed is not None
+            else analysis.status in {"established", "certificate_invalid"}
+        )
+        if tls_service_confirmed and analysis.post_quantum_status != "negotiated":
+            not_assessed = analysis.post_quantum_status in {
+                "client_unavailable",
+                "not_tested",
+            }
+            findings.append(
+                _tls_finding(
+                    analysis,
+                    rule_id="tls_pq_group_unconfirmed",
+                    title="Hybrid post-quantum TLS group not confirmed",
+                    severity=Severity.INFO if not_assessed else Severity.LOW,
+                    score=0 if not_assessed else 20,
+                    description=(
+                        "The local TLS library cannot test X25519MLKEM768; this says "
+                        "nothing about the server's support."
+                        if analysis.post_quantum_status == "client_unavailable"
+                        else "X25519MLKEM768 was not tested because the probe time budget expired."
+                        if analysis.post_quantum_status == "not_tested"
+                        else "X25519MLKEM768 was not confirmed by this handshake; this "
+                        "does not by itself prove the server lacks support."
+                    ),
+                )
+            )
+        return findings
 
     def _evaluate_host(self, host: HostEvidence) -> list[RiskFinding]:
         findings: list[RiskFinding] = []
@@ -249,6 +467,173 @@ _PORT_TITLES = {
     "database_listener_exposed": "Database listener exposed",
     "rdp_exposed": "Remote Desktop service exposed",
 }
+_CRYPTOGRAPHY_CONTROLS = (
+    ControlMapping(
+        framework="ISO/IEC 27001:2022",
+        control_id="A.8.24",
+        title="Use of cryptography",
+        rationale="Review cryptographic protocols, algorithms, and certificate validation against organizational policy.",
+    ),
+    ControlMapping(
+        framework="ISO/IEC 27001:2022",
+        control_id="A.8.21",
+        title="Security of network services",
+        rationale="Review transport security requirements for the exposed network service.",
+    ),
+)
+_WEAK_CIPHER_TOKENS = {
+    "RC4",
+    "3DES",
+    "DES",
+    "NULL",
+    "EXPORT",
+    "MD5",
+    "ANON",
+    "ADH",
+    "AECDH",
+}
+_WEB_CONTROLS = (
+    ControlMapping(
+        framework="ISO/IEC 27001:2022",
+        control_id="A.8.21",
+        title="Security of network services",
+        rationale="Review secure transport and web-service configuration.",
+    ),
+    ControlMapping(
+        framework="OWASP Top 10:2021",
+        control_id="A05:2021",
+        title="Security Misconfiguration",
+        rationale="Review missing or unsafe web security configuration.",
+    ),
+)
+_COOKIE_CONTROLS = (
+    ControlMapping(
+        framework="ISO/IEC 27001:2022",
+        control_id="A.8.5",
+        title="Secure authentication",
+        rationale="Protect authentication and session cookies from unintended access.",
+    ),
+    ControlMapping(
+        framework="OWASP Top 10:2021",
+        control_id="A07:2021",
+        title="Identification and Authentication Failures",
+        rationale="Cookie flags help protect authenticated sessions.",
+    ),
+)
+
+
+def _tls_finding(
+    analysis: TLSAnalysis,
+    *,
+    rule_id: str,
+    title: str,
+    severity: Severity,
+    score: int,
+    description: str,
+    observed_version: str | None = None,
+) -> RiskFinding:
+    return RiskFinding(
+        rule_id=rule_id,
+        title=title,
+        severity=severity,
+        base_score=score,
+        description=description,
+        asset=tuple(dict.fromkeys((analysis.target, analysis.resolved_ip))),
+        port=analysis.port,
+        protocol="tcp",
+        service="TLS",
+        observed_version=observed_version or analysis.tls_version,
+        controls=_CRYPTOGRAPHY_CONTROLS,
+    )
+
+
+def _web_finding(
+    *,
+    target: str,
+    port: int,
+    rule_id: str,
+    title: str,
+    severity: Severity,
+    score: int,
+    description: str,
+) -> RiskFinding:
+    return RiskFinding(
+        rule_id=rule_id,
+        title=title,
+        severity=severity,
+        base_score=score,
+        description=description,
+        asset=(target,),
+        port=port,
+        protocol="tcp",
+        service="HTTP",
+        controls=_WEB_CONTROLS,
+    )
+
+
+def _zap_finding(target: str, alert: ZAPAlert) -> RiskFinding:
+    normalized_name = alert.name.casefold()
+    if "cookie" in normalized_name and (
+        "httponly" in normalized_name or "http only" in normalized_name
+    ):
+        rule_id = "zap_cookie_missing_httponly"
+        controls = _COOKIE_CONTROLS
+    elif "cookie" in normalized_name and "secure" in normalized_name:
+        rule_id = "zap_cookie_missing_secure"
+        controls = _COOKIE_CONTROLS
+    elif any(
+        marker in normalized_name
+        for marker in (
+            "information disclosure",
+            "information exposure",
+            "information leak",
+        )
+    ):
+        rule_id = "zap_information_exposure"
+        controls = _WEB_CONTROLS
+    else:
+        plugin_suffix = re.sub(r"[^a-z0-9]+", "_", (alert.plugin_id or "").casefold())
+        rule_id = f"zap_alert_{plugin_suffix or 'reported'}"
+        controls = _WEB_CONTROLS
+
+    severity = Severity(alert.severity)
+    score = {
+        Severity.CRITICAL: 95,
+        Severity.HIGH: 80,
+        Severity.MEDIUM: 55,
+        Severity.LOW: 30,
+        Severity.INFO: 0,
+    }[severity]
+    port = 80
+    if alert.url:
+        parts = urlsplit(alert.url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+
+    description = f"OWASP ZAP reported: {alert.description}"
+    if alert.evidence:
+        description = f"{description} Evidence: {alert.evidence}"
+    if alert.solution:
+        description = f"{description} Suggested solution: {alert.solution}"
+
+    return RiskFinding(
+        rule_id=rule_id,
+        title=alert.name,
+        severity=severity,
+        base_score=score,
+        description=description,
+        asset=(target,),
+        port=port,
+        protocol="tcp",
+        service="Web application",
+        controls=controls,
+    )
+
+
+def _is_weak_cipher(cipher_suite: str | None) -> bool:
+    if cipher_suite is None:
+        return False
+    cipher_tokens = set(re.split(r"[-_]", cipher_suite.upper()))
+    return bool(cipher_tokens.intersection(_WEAK_CIPHER_TOKENS))
 
 
 def _severity_for_score(score: int) -> Severity:

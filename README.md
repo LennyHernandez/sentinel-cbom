@@ -1,30 +1,158 @@
 # Sentinel AI
 
-Security audit harness with explicit scope authorization, deterministic risk
-analysis, evidence integrity hashes, and offline report generation.
+**A scope-controlled security audit harness for Nmap evidence, TLS posture,
+HTTP security headers, and passive OWASP ZAP reports.**
 
-## Install
+Sentinel AI combines authorized checks with deterministic risk analysis,
+evidence integrity hashes, and HTML/PDF reporting. It is designed as a
+transparent portfolio project—not as an autonomous penetration-testing tool.
+
+![Sentinel AI generated report preview](docs/report-preview.png)
+
+## Architecture
+
+```mermaid
+flowchart TD
+    User["CLI + audit profile"] --> Scope["Scope Manager<br/>target and allowlist validation"]
+    Scope --> Nmap["Existing Nmap XML"]
+    Scope --> TLS["TLS Analyzer<br/>optional bounded handshakes"]
+    Scope --> HTTP["HTTP inspector<br/>optional bounded GET"]
+    Scope --> ZAP["Existing ZAP JSON/XML<br/>offline ingestion"]
+    Nmap --> Evidence["Evidence Collector<br/>normalized Nmap data + SHA-256"]
+    TLS --> Risk["Deterministic Risk Engine"]
+    HTTP --> Risk
+    ZAP --> Risk
+    Evidence --> Risk
+    Risk --> Analyst["Offline AI Analyst<br/>structured templates"]
+    Analyst --> Reports["HTML / optional PDF report"]
+    Evidence -. "integrity digest" .-> Reports
+    ZAP -. "source report digest" .-> Reports
+```
+
+## Features
+
+- **Scope first:** targets are checked against `scope_allowlist.json`; active
+  network checks authorize DNS results and pin requests to an approved IP.
+- **Nmap:** securely ingests an existing XML file, normalizes hosts and services,
+  and records a SHA-256 hash of the original evidence. The CLI does not execute
+  Nmap.
+- **TLS:** optionally performs bounded TLS handshakes and reports certificate,
+  protocol, cipher-suite, and post-quantum group observations.
+- **HTTP:** optionally inspects security headers, same-host redirects, and
+  passive technology hints. It does not crawl, submit forms, or run scripts.
+- **OWASP ZAP:** reads an existing JSON/XML report only; it does not start ZAP
+  or send requests. Report URLs are scope-checked, XML DTD/entities are
+  rejected, cookie evidence is redacted, and the original report is hashed.
+- **Risk and reporting:** deterministic findings include severity and ISO/IEC
+  27001 / OWASP mappings. Executive analysis is offline and reports are
+  available in HTML, with optional PDF export.
+
+## Quick start
+
+### Local Python install
+
+Python 3.11 or newer is required.
 
 ```powershell
 python -m pip install -e ".[dev]"
-```
-
-## Generate an HTML report from existing evidence
-
-```powershell
 sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html
 ```
 
-The CLI validates the target against the profile's `scope_allowlist.json`, reads
-an existing Nmap XML file, computes its SHA-256 hash, and writes the report under
-`reports/` by default. It does not execute Nmap or make network connections.
+The generated report is written under `reports/`. The included profile uses
+the local sample allowlist and leaves active HTTP/TLS checks disabled.
 
-To request PDF output, install the optional dependency:
+### Docker (includes PDF support)
+
+The image installs WeasyPrint and its native Pango/Harfbuzz libraries. Build it
+from the repository root:
+
+```powershell
+docker build -t sentinel-ai:local .
+New-Item -ItemType Directory -Force reports | Out-Null
+docker run --rm -v "${PWD}/reports:/app/reports" sentinel-ai:local audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html
+```
+
+For PDF, change `--format html` to `--format pdf`. The report directory is
+mounted from the host so generated files persist after the container exits.
+The image runs as an unprivileged user; on Linux, ensure the mounted `reports/`
+directory is writable by container UID `10001`.
+
+The container includes the example profile, allowlist, and Nmap fixture. For
+your own input files, mount them into the container and pass their container
+paths. Network checks from inside Docker can only reach targets reachable from
+that container; configure scope explicitly before using `--check-http` or
+`--check-tls`.
+
+## Optional checks and inputs
+
+### TLS posture
+
+```powershell
+sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-tls --format html
+```
+
+TLS runs only after target authorization. It is limited to five handshakes
+within the profile timeout. The baseline handshake validates the certificate;
+additional protocol/cipher/group probes inspect handshake metadata only. A
+client-side inability to test `X25519MLKEM768` is reported as unassessed, not as
+evidence of server support or lack of support.
+
+### HTTP security headers
+
+```powershell
+sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-http --format html
+```
+
+HTTP inspection uses a bounded GET, follows at most five same-host redirects,
+and does not follow cross-host redirects, nonstandard web ports, or
+HTTPS-to-HTTP downgrades. The profile's `httpx.enabled` setting also activates
+this check.
+
+### Passive OWASP ZAP report ingestion
+
+```powershell
+sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --zap-report path/to/zap-report.json --format html
+```
+
+Use an existing ZAP JSON or XML report. Ingestion is local and offline; reports
+are limited to 20 MiB and every reported URL must be authorized by the
+allowlist. If `zap.enabled` is set in the profile, provide `--zap-report`.
+
+### PDF output
+
+For a local install, install the optional extra:
 
 ```powershell
 python -m pip install -e ".[pdf]"
 sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format pdf
 ```
 
-WeasyPrint may require platform-specific system libraries. If PDF export is
-unavailable, the CLI reports the reason and writes an HTML fallback instead.
+On systems where WeasyPrint's native libraries are unavailable, the CLI reports
+the issue and writes an HTML fallback. The Docker image includes its Linux
+native dependencies.
+
+## Scope and limitations
+
+- Only audit assets you own or have explicit written authorization to assess.
+- The allowlist is a guardrail, not a substitute for authorization.
+- Nmap evidence is supplied as a file; Sentinel AI does not execute Nmap.
+- TLS and HTTP checks make network connections only when explicitly enabled by
+  a CLI flag or profile.
+- ZAP ingestion never runs active tests.
+- Technology/version strings are observations, not proof of a vulnerability.
+- Risk scores are deterministic prioritization values, not CVSS scores or
+  compliance certification.
+- Reports can contain sensitive assessment details. Keep generated files out of
+  public repositories; `reports/` is git-ignored.
+
+## Development
+
+```powershell
+python -m pip install -e ".[dev]"
+pytest
+ruff check .
+```
+
+## License
+
+No license has been selected yet. Add one before redistributing this project.

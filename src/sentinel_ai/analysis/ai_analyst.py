@@ -142,6 +142,188 @@ class AIAnalyst:
                     "inventory and host configuration."
                 ),
             ),
+            "tls_legacy_protocol": FindingAnalysis(
+                business_impact=(
+                    "Legacy TLS may allow weaker transport protections and can fail "
+                    "current security or compliance requirements."
+                ),
+                remediation_steps=(
+                    "Disable TLS 1.0 and TLS 1.1 on the service.",
+                    "Require TLS 1.2 or newer and verify client compatibility.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Review the service TLS policy and confirm a "
+                    "re-authorized handshake negotiates TLS 1.2 or newer."
+                ),
+            ),
+            "tls_expired_certificate": FindingAnalysis(
+                business_impact=(
+                    "An expired certificate causes clients to reject the service "
+                    "identity and may interrupt trusted connections."
+                ),
+                remediation_steps=(
+                    "Renew the certificate through the approved certificate authority.",
+                    "Verify the deployed chain, hostname, and renewal monitoring after replacement.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Confirm the replacement certificate is in date and "
+                    "passes the standard trust and hostname checks."
+                ),
+            ),
+            "tls_invalid_certificate": FindingAnalysis(
+                business_impact=(
+                    "Clients cannot reliably establish the service identity when "
+                    "certificate trust or hostname validation fails."
+                ),
+                remediation_steps=(
+                    "Correct the certificate name, trust chain, or deployment configuration indicated by the validation error.",
+                    "Use a certificate issued by an approved authority and deploy required intermediates.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Confirm the certificate chain and hostname validate "
+                    "with the organization's standard trust store."
+                ),
+            ),
+            "tls_weak_cipher": FindingAnalysis(
+                business_impact=(
+                    "A deprecated cipher can weaken confidentiality or integrity of "
+                    "traffic protected by the service."
+                ),
+                remediation_steps=(
+                    "Remove the reported weak cipher from the service's TLS policy.",
+                    "Prefer currently approved TLS 1.2 or TLS 1.3 cipher suites.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Review the service cipher policy and verify only "
+                    "approved cipher suites are negotiated."
+                ),
+            ),
+            "tls_pq_group_unconfirmed": FindingAnalysis(
+                business_impact=(
+                    "Post-quantum readiness was not confirmed; this is a readiness "
+                    "gap, not evidence that the endpoint is currently vulnerable."
+                ),
+                remediation_steps=(
+                    "Confirm the TLS client and server support the X25519MLKEM768 hybrid group.",
+                    "Track vendor support and test hybrid negotiation in a controlled environment before enabling it in production.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Verify X25519MLKEM768 support in both TLS stacks; "
+                    "treat client-side unsupported status as unassessed."
+                ),
+            ),
+            "http_missing_hsts": FindingAnalysis(
+                business_impact=(
+                    "Without HSTS, browsers may be more susceptible to downgrade "
+                    "or insecure first-connection behavior."
+                ),
+                remediation_steps=(
+                    "Enable Strict-Transport-Security on HTTPS responses after confirming HTTPS is correctly deployed.",
+                    "Choose an approved max-age and include subdomains only when all affected hosts support HTTPS.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Request the authorized HTTPS endpoint and confirm "
+                    "the Strict-Transport-Security header has the approved policy."
+                ),
+            ),
+            "http_missing_csp": FindingAnalysis(
+                business_impact=(
+                    "A missing Content-Security-Policy removes a browser-side defense "
+                    "that can limit the impact of some content injection issues."
+                ),
+                remediation_steps=(
+                    "Define and deploy a Content-Security-Policy appropriate to the application.",
+                    "Test the policy in report-only mode before enforcing it where compatibility requires.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Confirm the authorized response includes the "
+                    "approved Content-Security-Policy and validate it against application requirements."
+                ),
+            ),
+            "http_missing_frame_protection": FindingAnalysis(
+                business_impact=(
+                    "Without frame protection, pages may be exposed to clickjacking "
+                    "if they contain sensitive interactions."
+                ),
+                remediation_steps=(
+                    "Set an appropriate CSP frame-ancestors directive or X-Frame-Options policy.",
+                    "Verify any approved embedding requirements before restricting framing.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Inspect the authorized response and confirm a "
+                    "suitable frame-ancestors directive or X-Frame-Options value."
+                ),
+            ),
+            "http_missing_nosniff": FindingAnalysis(
+                business_impact=(
+                    "Without nosniff, some browsers may interpret content using a "
+                    "type different from the one declared by the server."
+                ),
+                remediation_steps=(
+                    "Set X-Content-Type-Options: nosniff on applicable responses.",
+                    "Verify responses use correct Content-Type values before enabling the policy."
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Confirm the authorized response includes "
+                    "X-Content-Type-Options: nosniff."
+                ),
+            ),
+            "http_no_https_redirect": FindingAnalysis(
+                business_impact=(
+                    "Users reaching the HTTP endpoint may continue over an unencrypted "
+                    "connection if secure transport is not enforced."
+                ),
+                remediation_steps=(
+                    "Configure the HTTP endpoint to redirect to the corresponding HTTPS URL.",
+                    "Verify the redirect preserves the intended host and does not create an open redirect."
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Request the authorized HTTP endpoint and confirm "
+                    "it redirects to HTTPS on the same approved host."
+                ),
+            ),
+            "zap_cookie_missing_httponly": FindingAnalysis(
+                business_impact=(
+                    "A session cookie without HttpOnly may be accessible to client-side "
+                    "scripts, increasing the impact of script injection."
+                ),
+                remediation_steps=(
+                    "Set the HttpOnly attribute on session and authentication cookies.",
+                    "Confirm application features do not require script access to those cookies."
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Review the authorized response's Set-Cookie "
+                    "attributes and confirm sensitive cookies include HttpOnly."
+                ),
+            ),
+            "zap_cookie_missing_secure": FindingAnalysis(
+                business_impact=(
+                    "A cookie without Secure may be transmitted over an unencrypted "
+                    "HTTP connection."
+                ),
+                remediation_steps=(
+                    "Set the Secure attribute on sensitive cookies and serve them only over HTTPS.",
+                    "Verify all application routes use HTTPS before enforcing the attribute."
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Review the authorized response's Set-Cookie "
+                    "attributes and confirm sensitive cookies include Secure."
+                ),
+            ),
+            "zap_information_exposure": FindingAnalysis(
+                business_impact=(
+                    "The reported response may disclose implementation or operational "
+                    "details that are not intended for public access."
+                ),
+                remediation_steps=(
+                    "Review the reported response and remove unnecessary identifying or sensitive details.",
+                    "Confirm error pages and diagnostic endpoints follow the approved disclosure policy."
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Re-ingest a fresh passive ZAP report after remediation "
+                    "and verify the information-exposure alert is resolved."
+                ),
+            ),
         }
         try:
             return templates[finding.rule_id]

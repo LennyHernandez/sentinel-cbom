@@ -11,8 +11,13 @@ from sentinel_ai.core.execution import ScanResult
 from sentinel_ai.core.orchestrator import Orchestrator
 from sentinel_ai.reporting.html_report import render_html
 from sentinel_ai.reporting.pdf_report import PdfUnavailableError, write_pdf
+from sentinel_ai.scanners.httpx import HTTPXAnalysis, HTTPXScanner
+from sentinel_ai.scanners.tls import TLSAnalysis, TLSAnalyzer
+from sentinel_ai.scanners.zap import ZAPAnalysis, ZAPScanner
 
-app = typer.Typer(help="Analyze authorized Nmap XML evidence and generate reports.")
+app = typer.Typer(
+    help="Analyze authorized Nmap and web evidence and generate audit reports."
+)
 
 
 @app.callback()
@@ -34,6 +39,27 @@ def audit(
         Path,
         typer.Option(help="Path to an existing Nmap XML file."),
     ] = ...,
+    check_tls: Annotated[
+        bool,
+        typer.Option(
+            "--check-tls",
+            help="Perform a scope-authorized TLS handshake on port 443.",
+        ),
+    ] = False,
+    check_http: Annotated[
+        bool,
+        typer.Option(
+            "--check-http",
+            help="Inspect HTTP security headers and same-host redirects.",
+        ),
+    ] = False,
+    zap_report: Annotated[
+        Path | None,
+        typer.Option(
+            "--zap-report",
+            help="Ingest an existing OWASP ZAP JSON or XML report without network access.",
+        ),
+    ] = None,
     report_format: Annotated[
         Literal["html", "pdf"],
         typer.Option(
@@ -63,7 +89,43 @@ def audit(
             exit_code=0,
         )
         evidence = orchestrator.collect_results((scan_result,))[0]
-        risk_report = RiskEngine().evaluate(evidence)
+        http_analysis = None
+        if check_http or audit_profile.httpx.enabled:
+            http_result = HTTPXScanner(orchestrator.scope_manager).run(
+                authorized_target,
+                timeout_seconds=audit_profile.httpx.timeout_seconds,
+            )
+            http_analysis = HTTPXAnalysis.model_validate_json(http_result.raw_output)
+
+        tls_analysis = None
+        if check_tls or audit_profile.tls.enabled:
+            tls_result = TLSAnalyzer(orchestrator.scope_manager).run(
+                authorized_target,
+                timeout_seconds=audit_profile.tls.timeout_seconds,
+            )
+            tls_analysis = TLSAnalysis.model_validate_json(tls_result.raw_output)
+
+        if audit_profile.zap.enabled and zap_report is None:
+            raise ValueError(
+                "The profile enables ZAP ingestion; provide --zap-report with an existing report file."
+            )
+        zap_analysis = None
+        if zap_report is not None:
+            zap_result = ZAPScanner(
+                orchestrator.scope_manager,
+                zap_report,
+            ).run(
+                authorized_target,
+                timeout_seconds=audit_profile.zap.timeout_seconds,
+            )
+            zap_analysis = ZAPAnalysis.model_validate_json(zap_result.raw_output)
+
+        risk_report = RiskEngine().evaluate(
+            evidence,
+            tls_analysis,
+            http_analysis,
+            zap_analysis,
+        )
         analysis = AIAnalyst().analyze(
             risk_report.model_dump_json(),
             evidence.raw_xml_sha256,
@@ -72,6 +134,9 @@ def audit(
             risk_report,
             analysis,
             evidence.raw_xml_sha256,
+            tls_analysis,
+            http_analysis,
+            zap_analysis,
         )
 
         output_path = output or _default_output_path(authorized_target, report_format)

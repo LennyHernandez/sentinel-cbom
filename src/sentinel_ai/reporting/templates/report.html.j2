@@ -51,6 +51,128 @@
     </table>
   </section>
 
+  {% if tls_posture %}
+  <section class="card" aria-labelledby="tls-posture">
+    <h2 id="tls-posture">Postura Criptográfica y Preparación Post-Cuántica</h2>
+    <table>
+      <tbody>
+        <tr><th>TLS endpoint</th><td>{{ tls_posture.target }} ({{ tls_posture.resolved_ip }}):{{ tls_posture.port }}</td></tr>
+        <tr><th>Handshake status</th><td>{{ tls_posture.status }}</td></tr>
+        <tr><th>Negotiated TLS version</th><td>{{ tls_posture.tls_version }}</td></tr>
+        <tr><th>Negotiated cipher suite</th><td>{{ tls_posture.cipher_suite }}</td></tr>
+        <tr><th>Legacy TLS versions accepted</th><td>{{ tls_posture.legacy_protocols_supported }}</td></tr>
+        <tr><th>Weak cipher probe</th><td>{{ tls_posture.weak_cipher_suite }}</td></tr>
+        <tr><th>Certificate validity</th><td>{{ tls_posture.certificate_status }}</td></tr>
+        <tr><th>Certificate expiration</th><td>{{ tls_posture.certificate_expires_at }}</td></tr>
+        <tr><th>Hybrid post-quantum group</th><td>{{ tls_posture.post_quantum_note }}</td></tr>
+      </tbody>
+    </table>
+    {% if tls_posture.detail %}
+    <p class="muted">Handshake detail: {{ tls_posture.detail }}</p>
+    {% endif %}
+    {% if tls_posture.probe_notes %}
+    <h3>Probe notes</h3>
+    <ul>
+    {% for note in tls_posture.probe_notes %}
+      <li>{{ note }}</li>
+    {% endfor %}
+    </ul>
+    {% endif %}
+    <p class="muted">
+      The baseline handshake validates certificate trust and hostname. Legacy,
+      weak-cipher, and hybrid-group checks are negotiation-only probes; they do
+      not send application data or validate the peer certificate. The weak-cipher
+      probe lowers the local cipher security level only for that handshake.
+    </p>
+  </section>
+  {% endif %}
+
+  {% if http_analysis %}
+  <section class="card" aria-labelledby="http-posture">
+    <h2 id="http-posture">HTTP security posture</h2>
+    <table>
+      <tbody>
+        <tr><th>Initial URL</th><td>{{ http_analysis.initial_url }}</td></tr>
+        <tr><th>Final URL</th><td>{{ http_analysis.final_url }}</td></tr>
+        <tr><th>HTTP status</th><td>{{ http_analysis.status_code or "Not received" }}</td></tr>
+        <tr><th>HTTP to HTTPS redirect</th><td>{{ "Observed" if http_analysis.http_to_https_redirected else "Not observed" }}</td></tr>
+      </tbody>
+    </table>
+    <h3>Security headers</h3>
+    <table>
+      <thead><tr><th>Header</th><th>Status</th><th>Value</th></tr></thead>
+      <tbody>
+      {% for header in http_analysis.security_headers %}
+        <tr>
+          <td>{{ header.name }}</td>
+          <td>{{ "Present" if header.present else "Missing" }}</td>
+          <td>{{ header.value or "—" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if http_analysis.redirects %}
+    <h3>Redirects</h3>
+    <table>
+      <thead><tr><th>Status</th><th>From</th><th>To</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for redirect in http_analysis.redirects %}
+        <tr>
+          <td>{{ redirect.status_code }}</td>
+          <td>{{ redirect.from_url }}</td>
+          <td>{{ redirect.to_url }}</td>
+          <td>{{ "Followed" if redirect.followed else redirect.reason }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if http_analysis.technologies %}
+    <h3>Technology hints</h3>
+    <ul>
+    {% for technology in http_analysis.technologies %}
+      <li>{{ technology }}</li>
+    {% endfor %}
+    </ul>
+    {% endif %}
+    {% if http_analysis.detail %}
+    <p class="muted">Inspection detail: {{ http_analysis.detail }}</p>
+    {% endif %}
+    <p class="muted">Technology strings are passive response hints and are not proof of a vulnerable component.</p>
+  </section>
+  {% endif %}
+
+  {% if zap_analysis %}
+  <section class="card" aria-labelledby="zap-alerts">
+    <h2 id="zap-alerts">OWASP ZAP passive report</h2>
+    <p>Source format: {{ zap_analysis.source_format }} · Alerts: {{ zap_analysis.alerts|length }}</p>
+    <p>Source report integrity · SHA-256: <code>{{ zap_analysis.raw_report_sha256 }}</code></p>
+    {% if zap_analysis.alerts %}
+    <table>
+      <thead><tr><th>Severity</th><th>Alert</th><th>URL</th><th>Method / parameter</th><th>Description</th></tr></thead>
+      <tbody>
+      {% for alert in zap_analysis.alerts %}
+        <tr>
+          <td class="severity {{ alert.severity }}">{{ alert.severity }}</td>
+          <td>{{ alert.name }}</td>
+          <td>{{ alert.url or "Not specified" }}</td>
+          <td>{{ alert.method or "—" }}{% if alert.parameter %} / {{ alert.parameter }}{% endif %}</td>
+          <td>
+            {{ alert.description }}
+            {% if alert.evidence %}<p>{{ alert.evidence }}</p>{% endif %}
+            {% if alert.solution %}<p><strong>Suggested solution:</strong> {{ alert.solution }}</p>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>No alerts were present in the supplied ZAP report.</p>
+    {% endif %}
+    <p class="muted">This section ingests an existing report only; it does not launch OWASP ZAP or perform active tests.</p>
+  </section>
+  {% endif %}
+
   <section aria-labelledby="detailed-findings">
     <h2 id="detailed-findings">Detailed findings ({{ findings|length }})</h2>
     {% if findings %}

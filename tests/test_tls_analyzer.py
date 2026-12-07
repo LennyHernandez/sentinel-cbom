@@ -24,80 +24,90 @@ def _scope_manager(path: Path, targets: list[str]) -> ScopeManager:
     return ScopeManager(path)
 
 
-class _FakeConnection:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        return False
-
-
-class _FakeTLSSocket(_FakeConnection):
-    def version(self):
-        return "TLSv1.3"
-
-    def cipher(self):
-        return ("TLS_AES_128_GCM_SHA256", "TLSv1.3", 128)
-
-    def getpeercert(self):
-        return {
-            "subject": ((("commonName", "localhost"),),),
-            "issuer": ((("organizationName", "Test CA"),),),
-            "notAfter": "Dec 31 23:59:59 2030 GMT",
-        }
-
-
 class _FakeContext:
-    def wrap_socket(self, connection, *, server_hostname):
-        assert server_hostname == "127.0.0.1"
-        return _FakeTLSSocket()
+    minimum_version = None
+
+    def set_ecdh_curve(self, curve_name):
+        assert curve_name == "X25519MLKEM768"
 
 
-class _InvalidCertificateContext:
-    def wrap_socket(self, connection, *, server_hostname):
-        raise ssl.SSLCertVerificationError("certificate verify failed")
+class _ExpiredCertificateError(ssl.SSLCertVerificationError):
+    @property
+    def verify_code(self):
+        return 10
 
 
-@pytest.mark.parametrize(
-    ("context_pq_status", "expected_pq_status"),
-    [
-        ("client_unavailable", "client_unavailable"),
-        ("not_confirmed", "negotiated"),
-    ],
-)
-def test_tls_analyzer_validates_certificate_and_reports_pq_status(
+def _observation(
+    version: str,
+    cipher_suite: str,
+    certificate: dict[str, object] | None = None,
+) -> tls._HandshakeObservation:
+    return tls._HandshakeObservation(
+        tls_version=version,
+        cipher_suite=cipher_suite,
+        certificate=certificate or {},
+    )
+
+
+def test_tls_analyzer_runs_bounded_probes_after_scope_authorization(
     tmp_path,
     monkeypatch,
-    context_pq_status,
-    expected_pq_status,
 ):
     manager = _scope_manager(tmp_path / "allowlist.json", ["127.0.0.1"])
+    certificate = {
+        "subject": ((("commonName", "localhost"),),),
+        "issuer": ((("organizationName", "Test CA"),),),
+        "notAfter": "Dec 31 23:59:59 2030 GMT",
+    }
+    monkeypatch.setattr(tls.ssl, "create_default_context", _FakeContext)
     monkeypatch.setattr(
         tls,
-        "_create_client_context",
-        lambda: (_FakeContext(), context_pq_status),
+        "_create_unverified_context",
+        lambda **kwargs: _FakeContext(),
     )
-    monkeypatch.setattr(
-        tls.socket,
-        "create_connection",
-        lambda address, timeout: (
-            _FakeConnection()
-            if address == ("127.0.0.1", 443) and timeout == 2
-            else pytest.fail("Unexpected connection target or timeout")
-        ),
-    )
+    probes: list[str] = []
+
+    def perform_handshake(
+        probe_name,
+        context,
+        resolved_ip,
+        server_hostname,
+        port,
+        timeout,
+    ):
+        assert resolved_ip == "127.0.0.1"
+        assert server_hostname == "127.0.0.1"
+        assert port == 443
+        assert timeout > 0
+        probes.append(probe_name)
+        if probe_name == "baseline":
+            return _observation("TLSv1.3", "TLS_AES_128_GCM_SHA256", certificate)
+        if probe_name == "TLSv1":
+            return _observation("TLSv1", "AES128-SHA")
+        if probe_name == "TLSv1.1":
+            raise ssl.SSLError("protocol not accepted")
+        if probe_name == "weak-cipher":
+            return _observation("TLSv1.2", "NULL-MD5")
+        return _observation("TLSv1.3", "TLS_AES_128_GCM_SHA256")
+
+    monkeypatch.setattr(tls, "_perform_handshake", perform_handshake)
 
     result = TLSAnalyzer(manager).run("127.0.0.1", timeout_seconds=2)
     analysis = TLSAnalysis.model_validate_json(result.raw_output)
 
     assert result.scanner_name == "tls"
+    assert result.exit_code == 0
     assert analysis.status == "established"
     assert analysis.tls_version == "TLSv1.3"
     assert analysis.cipher_suite == "TLS_AES_128_GCM_SHA256"
     assert analysis.certificate_valid is True
     assert analysis.certificate_subject == "commonName=localhost"
+    assert analysis.legacy_protocols_supported == ("TLSv1",)
+    assert analysis.weak_cipher_suite == "NULL-MD5"
     assert analysis.post_quantum_group == "X25519MLKEM768"
-    assert analysis.post_quantum_status == expected_pq_status
+    assert analysis.post_quantum_status == "negotiated"
+    assert probes == ["baseline", "TLSv1", "TLSv1.1", "weak-cipher", "post-quantum"]
+    assert len(probes) <= 5
 
 
 def test_tls_analyzer_rejects_dns_addresses_outside_allowlist_before_connecting(
@@ -113,27 +123,44 @@ def test_tls_analyzer_rejects_dns_addresses_outside_allowlist_before_connecting(
         ],
     )
     monkeypatch.setattr(
-        tls.socket,
-        "create_connection",
-        lambda *args, **kwargs: pytest.fail("Out-of-scope address must not be contacted"),
+        tls,
+        "_perform_handshake",
+        lambda *args, **kwargs: pytest.fail(
+            "Out-of-scope address must not be contacted"
+        ),
     )
 
     with pytest.raises(PermissionError):
         TLSAnalyzer(manager).run("authorized.example", timeout_seconds=2)
 
 
-def test_tls_analyzer_reports_certificate_validation_failure(tmp_path, monkeypatch):
+def test_tls_analyzer_reports_expired_certificate_validation_failure(
+    tmp_path,
+    monkeypatch,
+):
     manager = _scope_manager(tmp_path / "allowlist.json", ["127.0.0.1"])
+    monkeypatch.setattr(tls.ssl, "create_default_context", _FakeContext)
     monkeypatch.setattr(
         tls,
-        "_create_client_context",
-        lambda: (_InvalidCertificateContext(), "client_unavailable"),
+        "_create_unverified_context",
+        lambda **kwargs: _FakeContext(),
     )
-    monkeypatch.setattr(
-        tls.socket,
-        "create_connection",
-        lambda *args, **kwargs: _FakeConnection(),
-    )
+
+    def perform_handshake(
+        probe_name,
+        context,
+        resolved_ip,
+        server_hostname,
+        port,
+        timeout,
+    ):
+        if probe_name == "baseline":
+            raise _ExpiredCertificateError("certificate has expired")
+        if probe_name == "post-quantum":
+            raise ssl.SSLError("hybrid group not accepted")
+        raise ssl.SSLError("protocol or weak cipher not accepted")
+
+    monkeypatch.setattr(tls, "_perform_handshake", perform_handshake)
 
     result = TLSAnalyzer(manager).run("127.0.0.1", timeout_seconds=2)
     analysis = TLSAnalysis.model_validate_json(result.raw_output)
@@ -141,7 +168,8 @@ def test_tls_analyzer_reports_certificate_validation_failure(tmp_path, monkeypat
     assert result.exit_code == 1
     assert analysis.status == "certificate_invalid"
     assert analysis.certificate_valid is False
-    assert "certificate verify failed" in (analysis.detail or "")
+    assert analysis.certificate_expired is True
+    assert analysis.post_quantum_status == "not_confirmed"
 
 
 def test_tls_analyzer_rejects_cidr_targets_before_resolving(tmp_path, monkeypatch):

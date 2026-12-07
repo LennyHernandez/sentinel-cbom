@@ -1,9 +1,16 @@
 import hashlib
+import json
 from pathlib import Path
 
 from typer.testing import CliRunner
 
 from sentinel_ai import cli
+from sentinel_ai.core.execution import ScanResult
+from sentinel_ai.scanners.httpx import (
+    HTTPHeaderObservation,
+    HTTPXAnalysis,
+)
+from sentinel_ai.scanners.tls import TLSAnalysis
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _PROFILE = _PROJECT_ROOT / "examples" / "perfil_rapido.yaml"
@@ -71,3 +78,146 @@ def test_pdf_request_falls_back_to_html_when_pdf_support_is_unavailable(
     assert "PDF system libraries are unavailable" in result.output
     assert "HTML fallback report" in result.output
     assert output.with_suffix(".html").exists()
+
+
+def test_check_tls_adds_crypto_findings_and_posture_to_report(tmp_path, monkeypatch):
+    class FakeTLSAnalyzer:
+        def __init__(self, scope_manager):
+            self.scope_manager = scope_manager
+
+        def run(self, target, *, timeout_seconds):
+            assert target == "127.0.0.1"
+            assert timeout_seconds == 15
+            analysis = TLSAnalysis(
+                target=target,
+                resolved_ip=target,
+                port=443,
+                status="established",
+                tls_version="TLSv1.1",
+                cipher_suite="TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+                certificate_valid=True,
+                certificate_expired=False,
+                certificate_subject="commonName=localhost",
+                certificate_issuer="organizationName=Test CA",
+                certificate_expires_at="2030-12-31T23:59:59+00:00",
+                post_quantum_group="X25519MLKEM768",
+                post_quantum_status="client_unavailable",
+            )
+            return ScanResult(
+                scanner_name="tls",
+                target=target,
+                raw_output=analysis.model_dump_json(),
+                exit_code=0,
+            )
+
+    monkeypatch.setattr(cli, "TLSAnalyzer", FakeTLSAnalyzer)
+    output = tmp_path / "report-with-tls.html"
+    args = _audit_args(output)
+    args.insert(args.index("--format"), "--check-tls")
+
+    result = _RUNNER.invoke(cli.app, args)
+
+    assert result.exit_code == 0, result.output
+    html = output.read_text(encoding="utf-8")
+    assert "Postura Criptográfica y Preparación Post-Cuántica" in html
+    assert "TLSv1.1" in html
+    assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in html
+    assert "X25519MLKEM768" in html
+    assert "Legacy TLS protocol negotiated" in html
+    assert "Weak TLS cipher suite negotiated" in html
+    assert "Hybrid post-quantum TLS group not confirmed" in html
+
+
+def test_check_http_adds_header_posture_and_deterministic_findings(
+    tmp_path,
+    monkeypatch,
+):
+    class FakeHTTPXScanner:
+        def __init__(self, scope_manager):
+            self.scope_manager = scope_manager
+
+        def run(self, target, *, timeout_seconds):
+            assert target == "127.0.0.1"
+            assert timeout_seconds == 15
+            analysis = HTTPXAnalysis(
+                target=target,
+                initial_url="http://127.0.0.1/",
+                final_url="http://127.0.0.1/",
+                status_code=200,
+                http_to_https_redirected=False,
+                security_headers=tuple(
+                    HTTPHeaderObservation(name=name, present=False)
+                    for name in (
+                        "Strict-Transport-Security",
+                        "Content-Security-Policy",
+                        "X-Frame-Options",
+                        "X-Content-Type-Options",
+                    )
+                ),
+                redirects=(),
+                technologies=("server: local-test",),
+            )
+            return ScanResult(
+                scanner_name="httpx",
+                target=target,
+                raw_output=analysis.model_dump_json(),
+                exit_code=0,
+            )
+
+    monkeypatch.setattr(cli, "HTTPXScanner", FakeHTTPXScanner)
+    output = tmp_path / "report-with-http.html"
+    args = _audit_args(output)
+    args.insert(args.index("--format"), "--check-http")
+
+    result = _RUNNER.invoke(cli.app, args)
+
+    assert result.exit_code == 0, result.output
+    html = output.read_text(encoding="utf-8")
+    assert "HTTP security posture" in html
+    assert "Strict-Transport-Security" in html
+    assert "HTTP does not redirect to HTTPS" in html
+    assert "server: local-test" in html
+
+
+def test_cli_ingests_zap_report_and_renders_passive_alerts(tmp_path):
+    zap_report = tmp_path / "zap.json"
+    zap_report.write_text(
+        json.dumps(
+            {
+                "site": [
+                    {
+                        "@name": "http://127.0.0.1",
+                        "alerts": [
+                            {
+                                "pluginid": "10010",
+                                "alert": "Cookie No HttpOnly Flag",
+                                "riskcode": "2",
+                                "desc": "The cookie is missing HttpOnly.",
+                                "instances": [
+                                    {
+                                        "uri": "http://127.0.0.1/login?token=private",
+                                        "evidence": "Cookie: session=private-value",
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    output = tmp_path / "report-with-zap.html"
+    args = _audit_args(output)
+    args.extend(["--zap-report", str(zap_report)])
+
+    result = _RUNNER.invoke(cli.app, args)
+
+    assert result.exit_code == 0, result.output
+    html = output.read_text(encoding="utf-8")
+    assert "OWASP ZAP passive report" in html
+    assert "Source report integrity · SHA-256" in html
+    assert "Cookie No HttpOnly Flag" in html
+    assert "Cookie evidence redacted." in html
+    assert "private-value" not in html
+    assert "token=private" not in html

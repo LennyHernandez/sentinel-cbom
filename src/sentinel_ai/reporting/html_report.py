@@ -6,6 +6,9 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from sentinel_ai.analysis.ai_analyst import AIAnalysis
 from sentinel_ai.analysis.risk_engine import RiskReport, Severity
+from sentinel_ai.scanners.httpx import HTTPXAnalysis
+from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_ai.scanners.zap import ZAPAnalysis
 
 _TEMPLATE_DIRECTORY = Path(__file__).resolve().parent / "templates"
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
@@ -21,6 +24,9 @@ def render_html(
     risk_report: RiskReport,
     ai_analysis: AIAnalysis,
     evidence_sha256: str,
+    tls_analysis: TLSAnalysis | None = None,
+    http_analysis: HTTPXAnalysis | None = None,
+    zap_analysis: ZAPAnalysis | None = None,
 ) -> str:
     if not _SHA256_PATTERN.fullmatch(evidence_sha256):
         raise ValueError("Evidence SHA-256 must be 64 lowercase hexadecimal characters")
@@ -28,6 +34,12 @@ def render_html(
         raise ValueError("AI analysis evidence hash does not match the report evidence")
     if len(ai_analysis.findings) != len(risk_report.findings):
         raise ValueError("AI analysis must contain one entry for each risk finding")
+    if tls_analysis is not None and tls_analysis.target != risk_report.target:
+        raise ValueError("TLS analysis target does not match the report target")
+    if http_analysis is not None and http_analysis.target != risk_report.target:
+        raise ValueError("HTTP analysis target does not match the report target")
+    if zap_analysis is not None and zap_analysis.target != risk_report.target:
+        raise ValueError("ZAP analysis target does not match the report target")
 
     severity_counts = Counter(finding.severity for finding in risk_report.findings)
     findings = tuple(
@@ -56,6 +68,65 @@ def render_html(
         )
 
     template = _TEMPLATE_ENVIRONMENT.get_template("report.html.j2")
+    tls_posture = None
+    if tls_analysis is not None:
+        if tls_analysis.certificate_expired is True:
+            certificate_status = "Expired"
+        elif tls_analysis.certificate_valid is True:
+            certificate_status = "Valid"
+        elif tls_analysis.certificate_valid is False:
+            certificate_status = "Invalid"
+        else:
+            certificate_status = "Not verified"
+
+        if tls_analysis.post_quantum_status == "negotiated":
+            post_quantum_note = (
+                f"{tls_analysis.post_quantum_group} was confirmed by the constrained "
+                "TLS handshake."
+            )
+        elif tls_analysis.post_quantum_status == "client_unavailable":
+            post_quantum_note = (
+                f"Not assessed: the local TLS library cannot test "
+                f"{tls_analysis.post_quantum_group}; this does not indicate server support."
+            )
+        elif tls_analysis.post_quantum_status == "not_tested":
+            if tls_analysis.status == "connection_failed":
+                post_quantum_note = (
+                    "Not assessed: no TLS connection was established, so endpoint "
+                    "support cannot be inferred."
+                )
+            else:
+                post_quantum_note = (
+                    f"Not tested: the time budget expired before "
+                    f"{tls_analysis.post_quantum_group} could be checked."
+                )
+        else:
+            post_quantum_note = (
+                f"{tls_analysis.post_quantum_group} was not confirmed. This result "
+                "does not by itself prove the server lacks support."
+            )
+
+        tls_posture = {
+            "target": tls_analysis.target,
+            "resolved_ip": tls_analysis.resolved_ip,
+            "port": tls_analysis.port,
+            "status": tls_analysis.status,
+            "tls_version": tls_analysis.tls_version or "Not negotiated",
+            "cipher_suite": tls_analysis.cipher_suite or "Not negotiated",
+            "certificate_status": certificate_status,
+            "certificate_expires_at": (
+                tls_analysis.certificate_expires_at or "Not available"
+            ),
+            "legacy_protocols_supported": (
+                ", ".join(tls_analysis.legacy_protocols_supported)
+                or "None confirmed"
+            ),
+            "weak_cipher_suite": tls_analysis.weak_cipher_suite or "None confirmed",
+            "post_quantum_note": post_quantum_note,
+            "detail": tls_analysis.detail,
+            "probe_notes": tls_analysis.probe_notes,
+        }
+
     return template.render(
         target=risk_report.target,
         executive_summary=executive_summary,
@@ -64,6 +135,9 @@ def render_html(
         },
         findings=findings,
         evidence_sha256=evidence_sha256,
+        tls_posture=tls_posture,
+        http_analysis=http_analysis,
+        zap_analysis=zap_analysis,
     )
 
 

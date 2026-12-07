@@ -6,6 +6,7 @@ from sentinel_ai.analysis.evidence import (
     ServiceEvidence,
 )
 from sentinel_ai.analysis.risk_engine import RiskEngine, Severity
+from sentinel_ai.scanners.tls import TLSAnalysis
 
 
 def _evidence(*ports: PortEvidence) -> EvidenceRecord:
@@ -117,3 +118,77 @@ def test_risk_engine_is_deterministic_for_same_evidence():
     engine = RiskEngine()
 
     assert engine.evaluate(evidence) == engine.evaluate(evidence)
+
+
+def _tls_analysis(**overrides) -> TLSAnalysis:
+    values = {
+        "target": "lab.example",
+        "resolved_ip": "192.0.2.10",
+        "port": 443,
+        "status": "established",
+        "tls_version": "TLSv1.3",
+        "cipher_suite": "TLS_AES_128_GCM_SHA256",
+        "certificate_valid": True,
+        "certificate_expired": False,
+        "certificate_subject": "commonName=lab.example",
+        "certificate_issuer": "organizationName=Test CA",
+        "certificate_expires_at": "2030-12-31T23:59:59+00:00",
+        "post_quantum_group": "X25519MLKEM768",
+        "post_quantum_status": "client_unavailable",
+        "detail": None,
+    }
+    return TLSAnalysis(**(values | overrides))
+
+
+def test_tls_risk_rules_classify_legacy_protocol_weak_cipher_and_pq_readiness():
+    report = RiskEngine().evaluate(
+        _evidence(),
+        _tls_analysis(
+            tls_version="TLSv1.1",
+            cipher_suite="TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+            post_quantum_status="client_unavailable",
+        ),
+    )
+
+    findings = {finding.rule_id: finding for finding in report.findings}
+    assert findings["tls_legacy_protocol"].severity == Severity.HIGH
+    assert findings["tls_weak_cipher"].severity == Severity.MEDIUM
+    assert findings["tls_pq_group_unconfirmed"].severity == Severity.INFO
+    assert "A.8.24" in {
+        control.control_id for control in findings["tls_legacy_protocol"].controls
+    }
+
+
+def test_tls_risk_rules_mark_expired_certificates_high_and_unconfirmed_group_low():
+    report = RiskEngine().evaluate(
+        _evidence(),
+        _tls_analysis(
+            status="certificate_invalid",
+            tls_version=None,
+            cipher_suite=None,
+            certificate_valid=False,
+            certificate_expired=True,
+            post_quantum_status="not_confirmed",
+        ),
+    )
+
+    findings = {finding.rule_id: finding for finding in report.findings}
+    assert findings["tls_expired_certificate"].severity == Severity.HIGH
+    assert "tls_invalid_certificate" not in findings
+    assert findings["tls_pq_group_unconfirmed"].severity == Severity.LOW
+
+
+def test_tls_risk_engine_does_not_report_pq_readiness_without_tls_service():
+    report = RiskEngine().evaluate(
+        _evidence(),
+        _tls_analysis(
+            status="connection_failed",
+            tls_version=None,
+            cipher_suite=None,
+            certificate_valid=None,
+            certificate_expired=None,
+            post_quantum_status="not_tested",
+        ),
+    )
+
+    assert report.findings == ()
