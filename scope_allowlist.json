@@ -3,7 +3,6 @@
   "authorized_by": "Local lab operator",
   "allowed_targets": [
     "127.0.0.1",
-    "::1",
     "localhost",
     "scanme.nmap.org"
   ]

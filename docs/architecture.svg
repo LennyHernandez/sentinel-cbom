@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="820" viewBox="0 0 1280 820" role="img" aria-labelledby="title description">
+  <title id="title">Sentinel AI architecture</title>
+  <desc id="description">Scope-authorized Nmap, TLS, HTTP, and passive ZAP evidence flows through deterministic risk analysis to HTML and PDF reports.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    </marker>
+    <style>
+      .bg { fill: #f4f6fa; }
+      .box { fill: #fff; stroke: #cbd5e1; stroke-width: 2; }
+      .scope { fill: #13213a; stroke: #13213a; }
+      .engine { fill: #e8f0ff; stroke: #5b7cba; }
+      .report { fill: #e8f7ef; stroke: #40916c; }
+      .line { fill: none; stroke: #64748b; stroke-width: 3; marker-end: url(#arrow); }
+      .title { fill: #13213a; font: 700 24px "Segoe UI", Arial, sans-serif; }
+      .body { fill: #334155; font: 17px "Segoe UI", Arial, sans-serif; }
+      .scope-title { fill: #fff; font: 700 24px "Segoe UI", Arial, sans-serif; }
+      .scope-body { fill: #dbeafe; font: 17px "Segoe UI", Arial, sans-serif; }
+      .small { fill: #536179; font: 15px "Segoe UI", Arial, sans-serif; }
+    </style>
+  </defs>
+  <rect class="bg" width="1280" height="820" rx="24"/>
+
+  <path class="line" d="M420 92 H485"/>
+  <path class="line" d="M685 140 V188 H165 V222"/>
+  <path class="line" d="M685 188 H475 V222"/>
+  <path class="line" d="M685 188 H785 V222"/>
+  <path class="line" d="M685 188 H1100 V222"/>
+
+  <path class="line" d="M165 348 V412 H410 V462"/>
+  <path class="line" d="M475 348 V420 H500 V462"/>
+  <path class="line" d="M785 348 V420 H780 V462"/>
+  <path class="line" d="M1100 348 V412 H870 V462"/>
+  <path class="line" d="M640 540 V584"/>
+  <path class="line" d="M640 660 V704"/>
+
+  <rect class="box" x="70" y="45" width="350" height="95" rx="14"/>
+  <text class="title" x="100" y="83">CLI + audit profile</text>
+  <text class="body" x="100" y="113">Target, enabled checks, timeouts</text>
+
+  <rect class="scope" x="485" y="45" width="400" height="95" rx="14"/>
+  <text class="scope-title" x="515" y="83">Scope Manager</text>
+  <text class="scope-body" x="515" y="113">Allowlist validation + authorized DNS IPs</text>
+
+  <rect class="box" x="35" y="222" width="260" height="126" rx="14"/>
+  <text class="title" x="60" y="262">Nmap XML</text>
+  <text class="body" x="60" y="291">Evidence Collector</text>
+  <text class="small" x="60" y="320">Normalized data + SHA-256</text>
+
+  <rect class="box" x="345" y="222" width="260" height="126" rx="14"/>
+  <text class="title" x="370" y="262">TLS Analyzer</text>
+  <text class="body" x="370" y="291">Bounded authorized handshakes</text>
+  <text class="small" x="370" y="320">Certificates, ciphers, TLS groups</text>
+
+  <rect class="box" x="655" y="222" width="260" height="126" rx="14"/>
+  <text class="title" x="680" y="262">HTTP Inspector</text>
+  <text class="body" x="680" y="291">Bounded GET + safe redirects</text>
+  <text class="small" x="680" y="320">Headers + passive technology hints</text>
+
+  <rect class="box" x="965" y="222" width="280" height="126" rx="14"/>
+  <text class="title" x="990" y="262">OWASP ZAP</text>
+  <text class="body" x="990" y="291">Existing JSON/XML report only</text>
+  <text class="small" x="990" y="320">Offline ingestion + source SHA-256</text>
+
+  <rect class="engine" x="340" y="462" width="600" height="78" rx="14"/>
+  <text class="title" x="390" y="495">Deterministic Risk Engine</text>
+  <text class="body" x="390" y="522">Severity, rationale, ISO/IEC 27001 and OWASP mappings</text>
+
+  <rect class="box" x="340" y="584" width="600" height="76" rx="14"/>
+  <text class="title" x="390" y="617">Offline AI Analyst</text>
+  <text class="body" x="390" y="644">Structured impact, remediation, verification templates</text>
+
+  <rect class="report" x="340" y="704" width="600" height="76" rx="14"/>
+  <text class="title" x="390" y="737">HTML / optional PDF Report</text>
+  <text class="body" x="390" y="764">Findings, posture cards, evidence integrity hashes</text>
+</svg>

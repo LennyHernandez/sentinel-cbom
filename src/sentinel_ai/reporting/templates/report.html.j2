@@ -32,6 +32,9 @@
     <p class="muted">Sentinel AI · Security Audit Report</p>
     <h1>Audit report</h1>
     <p><strong>Target:</strong> {{ target }}</p>
+    {% if report_note %}
+    <p class="card muted">{{ report_note }}</p>
+    {% endif %}
   </header>
 
   <section class="card" aria-labelledby="executive-summary">

@@ -1,5 +1,7 @@
 # Sentinel AI
 
+[![CI](https://github.com/LennyHernandez/sentinel-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LennyHernandez/sentinel-ai/actions/workflows/ci.yml)
+
 **A scope-controlled security audit harness for Nmap evidence, TLS posture,
 HTTP security headers, and passive OWASP ZAP reports.**
 
@@ -7,7 +9,7 @@ Sentinel AI combines authorized checks with deterministic risk analysis,
 evidence integrity hashes, and HTML/PDF reporting. It is designed as a
 transparent portfolio project—not as an autonomous penetration-testing tool.
 
-![Sentinel AI generated report preview](docs/report-preview.png)
+![Sentinel AI architecture](docs/architecture.png)
 
 ## Architecture
 
@@ -28,6 +30,8 @@ flowchart TD
     Evidence -. "integrity digest" .-> Reports
     ZAP -. "source report digest" .-> Reports
 ```
+
+![Sentinel AI generated report preview](docs/report-preview.png)
 
 ## Features
 
@@ -94,13 +98,17 @@ sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nma
 TLS runs only after target authorization. It is limited to five handshakes
 within the profile timeout. The baseline handshake validates the certificate;
 additional protocol/cipher/group probes inspect handshake metadata only. A
-client-side inability to test `X25519MLKEM768` is reported as unassessed, not as
+post-quantum group probe uses the OpenSSL CLI with only `X25519MLKEM768`
+configured and confirms support only when OpenSSL explicitly reports that
+group as negotiated. The Docker image includes OpenSSL 3.5; on the host, the
+OpenSSL CLI must be installed and available on `PATH`. If the client cannot
+test the group, the report marks it unassessed rather than treating that as
 evidence of server support or lack of support.
 
 ### HTTP security headers
 
 ```powershell
-sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-http --format html
+sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-http --http-port 8080 --format html
 ```
 
 HTTP inspection uses a bounded GET, follows at most five same-host redirects,

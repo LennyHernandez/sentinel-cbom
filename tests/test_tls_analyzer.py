@@ -65,7 +65,9 @@ def test_tls_analyzer_runs_bounded_probes_after_scope_authorization(
         "_create_unverified_context",
         lambda **kwargs: _FakeContext(),
     )
+    monkeypatch.setattr(tls.shutil, "which", lambda name: "openssl")
     probes: list[str] = []
+    pq_commands: list[list[str]] = []
 
     def perform_handshake(
         probe_name,
@@ -88,9 +90,24 @@ def test_tls_analyzer_runs_bounded_probes_after_scope_authorization(
             raise ssl.SSLError("protocol not accepted")
         if probe_name == "weak-cipher":
             return _observation("TLSv1.2", "NULL-MD5")
-        return _observation("TLSv1.3", "TLS_AES_128_GCM_SHA256")
+        raise AssertionError(f"Unexpected Python TLS probe: {probe_name}")
 
     monkeypatch.setattr(tls, "_perform_handshake", perform_handshake)
+
+    def run_openssl(command, **kwargs):
+        pq_commands.append(command)
+        assert kwargs["timeout"] > 0
+        assert kwargs["shell"] is False
+        return tls.subprocess.CompletedProcess(
+            command,
+            0,
+            "CONNECTION ESTABLISHED\n"
+            "Protocol version: TLSv1.3\n"
+            "Negotiated TLS1.3 group: X25519MLKEM768\n",
+            "",
+        )
+
+    monkeypatch.setattr(tls.subprocess, "run", run_openssl)
 
     result = TLSAnalyzer(manager).run("127.0.0.1", timeout_seconds=2)
     analysis = TLSAnalysis.model_validate_json(result.raw_output)
@@ -106,8 +123,12 @@ def test_tls_analyzer_runs_bounded_probes_after_scope_authorization(
     assert analysis.weak_cipher_suite == "NULL-MD5"
     assert analysis.post_quantum_group == "X25519MLKEM768"
     assert analysis.post_quantum_status == "negotiated"
-    assert probes == ["baseline", "TLSv1", "TLSv1.1", "weak-cipher", "post-quantum"]
+    assert probes == ["baseline", "TLSv1", "TLSv1.1", "weak-cipher"]
     assert len(probes) <= 5
+    assert len(pq_commands) == 1
+    assert pq_commands[0][pq_commands[0].index("-groups") + 1] == "X25519MLKEM768"
+    assert pq_commands[0][pq_commands[0].index("-connect") + 1] == "127.0.0.1:443"
+    assert "-no-interactive" in pq_commands[0]
 
 
 def test_tls_analyzer_rejects_dns_addresses_outside_allowlist_before_connecting(
@@ -145,6 +166,7 @@ def test_tls_analyzer_reports_expired_certificate_validation_failure(
         "_create_unverified_context",
         lambda **kwargs: _FakeContext(),
     )
+    monkeypatch.setattr(tls.shutil, "which", lambda name: "openssl")
 
     def perform_handshake(
         probe_name,
@@ -156,11 +178,19 @@ def test_tls_analyzer_reports_expired_certificate_validation_failure(
     ):
         if probe_name == "baseline":
             raise _ExpiredCertificateError("certificate has expired")
-        if probe_name == "post-quantum":
-            raise ssl.SSLError("hybrid group not accepted")
         raise ssl.SSLError("protocol or weak cipher not accepted")
 
     monkeypatch.setattr(tls, "_perform_handshake", perform_handshake)
+    monkeypatch.setattr(
+        tls.subprocess,
+        "run",
+        lambda command, **kwargs: tls.subprocess.CompletedProcess(
+            command,
+            1,
+            "",
+            "tlsv1 alert handshake failure",
+        ),
+    )
 
     result = TLSAnalyzer(manager).run("127.0.0.1", timeout_seconds=2)
     analysis = TLSAnalysis.model_validate_json(result.raw_output)
@@ -170,6 +200,102 @@ def test_tls_analyzer_reports_expired_certificate_validation_failure(
     assert analysis.certificate_valid is False
     assert analysis.certificate_expired is True
     assert analysis.post_quantum_status == "not_confirmed"
+
+
+def test_tls_analyzer_does_not_confirm_a_different_negotiated_group(
+    tmp_path,
+    monkeypatch,
+):
+    manager = _scope_manager(tmp_path / "allowlist.json", ["127.0.0.1"])
+    monkeypatch.setattr(tls.shutil, "which", lambda name: "openssl")
+    monkeypatch.setattr(
+        tls.subprocess,
+        "run",
+        lambda command, **kwargs: tls.subprocess.CompletedProcess(
+            command,
+            0,
+            "CONNECTION ESTABLISHED\n"
+            "Protocol version: TLSv1.3\n"
+            "Negotiated TLS1.3 group: X25519\n",
+            "",
+        ),
+    )
+    notes: list[str] = []
+
+    status = TLSAnalyzer(manager)._probe_post_quantum_group(
+        "127.0.0.1",
+        "127.0.0.1",
+        tls.time.monotonic() + 1,
+        notes,
+    )
+
+    assert status == "not_confirmed"
+    assert any("reported a different group" in note for note in notes)
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "stderr", "expected_status"),
+    [
+        (0, "Protocol version: TLSv1.3\n", "", "not_tested"),
+        (1, "", "connect:errno=111", "not_tested"),
+    ],
+)
+def test_tls_analyzer_marks_unverifiable_group_probes_unassessed(
+    tmp_path,
+    monkeypatch,
+    returncode,
+    stdout,
+    stderr,
+    expected_status,
+):
+    manager = _scope_manager(tmp_path / "allowlist.json", ["127.0.0.1"])
+    monkeypatch.setattr(tls.shutil, "which", lambda name: "openssl")
+    monkeypatch.setattr(
+        tls.subprocess,
+        "run",
+        lambda command, **kwargs: tls.subprocess.CompletedProcess(
+            command,
+            returncode,
+            stdout,
+            stderr,
+        ),
+    )
+    notes: list[str] = []
+
+    status = TLSAnalyzer(manager)._probe_post_quantum_group(
+        "127.0.0.1",
+        "127.0.0.1",
+        tls.time.monotonic() + 1,
+        notes,
+    )
+
+    assert status == expected_status
+    assert notes
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [TimeoutError, ConnectionRefusedError],
+)
+def test_tls_analyzer_reports_connection_errors_without_raising(
+    tmp_path,
+    monkeypatch,
+    error_type,
+):
+    manager = _scope_manager(tmp_path / "allowlist.json", ["127.0.0.1"])
+
+    def fail_handshake(*args, **kwargs):
+        raise error_type("local test failure")
+
+    monkeypatch.setattr(tls, "_perform_handshake", fail_handshake)
+
+    result = TLSAnalyzer(manager).run("127.0.0.1", timeout_seconds=1)
+    analysis = TLSAnalysis.model_validate_json(result.raw_output)
+
+    assert result.exit_code == 1
+    assert analysis.status == "connection_failed"
+    assert "local test failure" in analysis.detail
+    assert analysis.post_quantum_status == "not_tested"
 
 
 def test_tls_analyzer_rejects_cidr_targets_before_resolving(tmp_path, monkeypatch):

@@ -111,6 +111,55 @@ def test_http_scanner_does_not_follow_cross_host_redirect(monkeypatch):
     }
 
 
+def test_http_scanner_supports_explicit_nonstandard_port(monkeypatch):
+    observed_requests: list[str] = []
+
+    def fake_request(url, resolved_ip, timeout):
+        observed_requests.append(url)
+        return 200, {"content-type": "text/html"}, b""
+
+    monkeypatch.setattr(httpx_scanner, "_request_once", fake_request)
+    result = HTTPXScanner(_scope_manager(), port=8080).run(
+        "127.0.0.1",
+        timeout_seconds=5,
+    )
+    analysis = HTTPXAnalysis.model_validate_json(result.raw_output)
+
+    assert observed_requests == ["http://127.0.0.1:8080/"]
+    assert analysis.final_url == "http://127.0.0.1:8080/"
+    finding_ports = {
+        finding.port
+        for finding in RiskEngine().evaluate(
+            _empty_evidence(),
+            http_analysis=analysis,
+        ).findings
+    }
+    assert finding_ports == {8080}
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [TimeoutError, ConnectionRefusedError],
+)
+def test_http_scanner_reports_connection_errors_without_raising(
+    monkeypatch,
+    error_type,
+):
+    def fail_request(*args, **kwargs):
+        raise error_type("local test failure")
+
+    monkeypatch.setattr(httpx_scanner, "_request_once", fail_request)
+    result = HTTPXScanner(_scope_manager()).run(
+        "127.0.0.1",
+        timeout_seconds=1,
+    )
+    analysis = HTTPXAnalysis.model_validate_json(result.raw_output)
+
+    assert result.exit_code == 1
+    assert analysis.status_code is None
+    assert "local test failure" in analysis.detail
+
+
 def test_http_scanner_authorizes_each_dns_result_before_connecting(monkeypatch):
     monkeypatch.setattr(
         httpx_scanner.socket,

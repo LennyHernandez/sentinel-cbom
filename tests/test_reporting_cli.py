@@ -133,8 +133,9 @@ def test_check_http_adds_header_posture_and_deterministic_findings(
     monkeypatch,
 ):
     class FakeHTTPXScanner:
-        def __init__(self, scope_manager):
+        def __init__(self, scope_manager, *, port):
             self.scope_manager = scope_manager
+            assert port == 80
 
         def run(self, target, *, timeout_seconds):
             assert target == "127.0.0.1"

@@ -1,7 +1,9 @@
 import ipaddress
 import selectors
+import shutil
 import socket
 import ssl
+import subprocess
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -340,31 +342,102 @@ class TLSAnalyzer(BaseScanner):
         if timeout is None:
             return "not_tested"
 
-        context = _create_unverified_context(
-            minimum_version=ssl.TLSVersion.TLSv1_3,
-            maximum_version=ssl.TLSVersion.TLSv1_3,
-        )
-        try:
-            context.set_ecdh_curve(_POST_QUANTUM_GROUP)
-        except (ssl.SSLError, ValueError) as exc:
+        openssl_path = shutil.which("openssl")
+        if openssl_path is None:
             notes.append(
-                f"The local TLS library cannot test {_POST_QUANTUM_GROUP}: {exc}"
+                f"The OpenSSL CLI is unavailable; {_POST_QUANTUM_GROUP} could not be tested."
             )
             return "client_unavailable"
 
+        connect_address = (
+            f"[{resolved_ip}]:{self.port}"
+            if ipaddress.ip_address(resolved_ip).version == 6
+            else f"{resolved_ip}:{self.port}"
+        )
+        command = [
+            openssl_path,
+            "s_client",
+            "-connect",
+            connect_address,
+            "-groups",
+            _POST_QUANTUM_GROUP,
+            "-tls1_3",
+            "-brief",
+            "-no-interactive",
+        ]
         try:
-            _perform_handshake(
-                "post-quantum",
-                context,
-                resolved_ip,
-                target,
-                self.port,
-                deadline,
+            ipaddress.ip_address(target)
+        except ValueError:
+            command.extend(("-servername", target))
+
+        try:
+            result = subprocess.run(
+                command,
+                input="",
+                capture_output=True,
+                check=False,
+                shell=False,
+                text=True,
+                timeout=timeout,
             )
-        except (ssl.SSLError, OSError) as exc:
-            notes.append(f"{_POST_QUANTUM_GROUP} was not confirmed: {exc}")
+        except subprocess.TimeoutExpired:
+            notes.append(f"{_POST_QUANTUM_GROUP} probe exceeded its remaining time budget.")
+            return "not_tested"
+        except OSError as exc:
+            notes.append(f"The local OpenSSL CLI could not run: {exc}")
+            return "client_unavailable"
+
+        transcript = f"{result.stdout}\n{result.stderr}"
+        normalized_transcript = transcript.casefold()
+        if any(
+            marker in normalized_transcript
+            for marker in (
+                "ssl_conf_cmd",
+                "unknown group",
+                "unknown elliptic curve",
+                "unknown option",
+                "no name found",
+            )
+        ):
+            notes.append(
+                f"The local OpenSSL build cannot test {_POST_QUANTUM_GROUP}: "
+                f"{transcript.strip()}"
+            )
+            return "client_unavailable"
+
+        if result.returncode == 0 and "protocol version: tlsv1.3" in normalized_transcript:
+            if (
+                f"negotiated tls1.3 group: {_POST_QUANTUM_GROUP.casefold()}"
+                in normalized_transcript
+            ):
+                notes.append(
+                    f"OpenSSL explicitly reported {_POST_QUANTUM_GROUP} negotiated "
+                    "with TLS 1.3."
+                )
+                return "negotiated"
+            if "negotiated tls1.3 group:" in normalized_transcript:
+                notes.append(
+                    f"OpenSSL completed TLS 1.3 but reported a different group: "
+                    f"{transcript.strip()}"
+                )
+                return "not_confirmed"
+
+        if any(
+            marker in normalized_transcript
+            for marker in (
+                "alert handshake failure",
+                "no suitable key share",
+                "no shared groups",
+            )
+        ):
+            notes.append(f"{_POST_QUANTUM_GROUP} was not confirmed: {transcript.strip()}")
             return "not_confirmed"
-        return "negotiated"
+
+        notes.append(
+            f"The {_POST_QUANTUM_GROUP} probe did not produce a verifiable handshake: "
+            f"{transcript.strip()}"
+        )
+        return "not_tested"
 
 
 def _create_unverified_context(
@@ -373,7 +446,7 @@ def _create_unverified_context(
     maximum_version: ssl.TLSVersion,
     cipher_list: str | None = None,
 ) -> ssl.SSLContext:
-    """Create a negotiation-only context for bounded legacy and PQ probes."""
+    """Create a negotiation-only context for bounded legacy protocol and cipher probes."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE

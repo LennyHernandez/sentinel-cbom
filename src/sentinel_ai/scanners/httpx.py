@@ -135,8 +135,11 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 class HTTPXScanner(BaseScanner):
-    def __init__(self, scope_manager: ScopeManager) -> None:
+    def __init__(self, scope_manager: ScopeManager, port: int = 80) -> None:
+        if not 1 <= port <= 65535:
+            raise ValueError("HTTP port must be between 1 and 65535")
         self.scope_manager = scope_manager
+        self.port = port
 
     @property
     def name(self) -> Literal["httpx"]:
@@ -162,7 +165,7 @@ class HTTPXScanner(BaseScanner):
             self.scope_manager,
         )
         resolved_ip = resolved_addresses[0]
-        initial_url = _initial_url(normalized_target)
+        initial_url = _initial_url(normalized_target, self.port)
         analysis = self._inspect(
             normalized_target,
             resolved_ip,
@@ -241,6 +244,7 @@ class HTTPXScanner(BaseScanner):
 
             reason = _redirect_block_reason(
                 target,
+                self.port,
                 current_parts,
                 next_parts,
                 next_url,
@@ -284,7 +288,7 @@ class HTTPXScanner(BaseScanner):
         )
 
 
-def _initial_url(target: str) -> str:
+def _initial_url(target: str, port: int) -> str:
     try:
         address = ipaddress.ip_address(target)
     except ValueError:
@@ -292,7 +296,10 @@ def _initial_url(target: str) -> str:
     else:
         formatted_host = f"[{target}]" if address.version == 6 else target
 
-    return urlunsplit(("http", formatted_host, "/", "", ""))
+    formatted_host_port = (
+        formatted_host if port == 80 else f"{formatted_host}:{port}"
+    )
+    return urlunsplit(("http", formatted_host_port, "/", "", ""))
 
 
 def _sanitize_url_for_report(url: str) -> str:
@@ -356,6 +363,7 @@ def _request_once(
 
 def _redirect_block_reason(
     target: str,
+    initial_port: int,
     current_parts: SplitResult,
     next_parts: SplitResult,
     next_url: str,
@@ -376,7 +384,7 @@ def _redirect_block_reason(
 
     if redirect_host != target:
         return "Cross-host redirect was not followed."
-    if redirect_port != (443 if next_parts.scheme == "https" else 80):
+    if redirect_port not in {80, 443, initial_port}:
         return "Redirect to a non-standard web port was not followed."
     if current_parts.scheme == "https" and next_parts.scheme == "http":
         return "HTTPS-to-HTTP downgrade was not followed."

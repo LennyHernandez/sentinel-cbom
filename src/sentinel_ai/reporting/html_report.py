@@ -27,6 +27,7 @@ def render_html(
     tls_analysis: TLSAnalysis | None = None,
     http_analysis: HTTPXAnalysis | None = None,
     zap_analysis: ZAPAnalysis | None = None,
+    report_note: str | None = None,
 ) -> str:
     if not _SHA256_PATTERN.fullmatch(evidence_sha256):
         raise ValueError("Evidence SHA-256 must be 64 lowercase hexadecimal characters")
@@ -86,7 +87,7 @@ def render_html(
             )
         elif tls_analysis.post_quantum_status == "client_unavailable":
             post_quantum_note = (
-                f"Not assessed: the local TLS library cannot test "
+                f"Not assessed: the local OpenSSL client cannot test "
                 f"{tls_analysis.post_quantum_group}; this does not indicate server support."
             )
         elif tls_analysis.post_quantum_status == "not_tested":
@@ -97,8 +98,8 @@ def render_html(
                 )
             else:
                 post_quantum_note = (
-                    f"Not tested: the time budget expired before "
-                    f"{tls_analysis.post_quantum_group} could be checked."
+                    f"Not tested: the probe did not produce enough information to "
+                    f"verify {tls_analysis.post_quantum_group}."
                 )
         else:
             post_quantum_note = (
@@ -138,6 +139,7 @@ def render_html(
         tls_posture=tls_posture,
         http_analysis=http_analysis,
         zap_analysis=zap_analysis,
+        report_note=report_note,
     )
 
 

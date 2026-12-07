@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel AI Audit Report — 127.0.0.1</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #172033; background: #f4f6fa; }
+    body { margin: 0; padding: 2rem; }
+    main { max-width: 1080px; margin: auto; }
+    h1, h2, h3 { color: #13213a; }
+    .card { background: #fff; border: 1px solid #dce2ec; border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
+    .muted { color: #536179; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #e4e9f1; padding: .65rem; text-align: left; vertical-align: top; }
+    th { background: #f7f9fc; }
+    .severity { font-weight: 700; }
+    .CRITICAL { color: #991b1b; }
+    .HIGH { color: #c2410c; }
+    .MEDIUM { color: #a16207; }
+    .LOW { color: #1d4ed8; }
+    .INFO { color: #475569; }
+    .finding { break-inside: avoid; }
+    code { overflow-wrap: anywhere; }
+    footer { border-top: 1px solid #cbd5e1; margin-top: 2rem; padding-top: 1rem; }
+    @media print { body { padding: 0; background: #fff; } .card { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="muted">Sentinel AI · Security Audit Report</p>
+    <h1>Audit report</h1>
+    <p><strong>Target:</strong> 127.0.0.1</p>
+    <p class="card muted">Illustrative portfolio preview: Nmap and ZAP use checked-in fixtures; HTTP and TLS observations are synthetic. No network connections were made.</p>
+  </header>
+
+  <section class="card" aria-labelledby="executive-summary">
+    <h2 id="executive-summary">Executive summary</h2>
+    <p>The assessment of 127.0.0.1 recorded 4 finding(s). The highest observed severity is MEDIUM; review the findings and validate them against the asset's approved configuration.</p>
+  </section>
+
+  <section class="card" aria-labelledby="severity-summary">
+    <h2 id="severity-summary">Severity summary</h2>
+    <table>
+      <thead><tr><th>Severity</th><th>Findings</th></tr></thead>
+      <tbody>
+        <tr><td class="severity CRITICAL">CRITICAL</td><td>0</td></tr>
+        <tr><td class="severity HIGH">HIGH</td><td>0</td></tr>
+        <tr><td class="severity MEDIUM">MEDIUM</td><td>2</td></tr>
+        <tr><td class="severity LOW">LOW</td><td>1</td></tr>
+        <tr><td class="severity INFO">INFO</td><td>1</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" aria-labelledby="tls-posture">
+    <h2 id="tls-posture">Postura Criptográfica y Preparación Post-Cuántica</h2>
+    <table>
+      <tbody>
+        <tr><th>TLS endpoint</th><td>127.0.0.1 (127.0.0.1):443</td></tr>
+        <tr><th>Handshake status</th><td>established</td></tr>
+        <tr><th>Negotiated TLS version</th><td>TLSv1.3</td></tr>
+        <tr><th>Negotiated cipher suite</th><td>TLS_AES_128_GCM_SHA256</td></tr>
+        <tr><th>Legacy TLS versions accepted</th><td>None confirmed</td></tr>
+        <tr><th>Weak cipher probe</th><td>None confirmed</td></tr>
+        <tr><th>Certificate validity</th><td>Valid</td></tr>
+        <tr><th>Certificate expiration</th><td>2030-12-31T23:59:59+00:00</td></tr>
+        <tr><th>Hybrid post-quantum group</th><td>X25519MLKEM768 was not confirmed. This result does not by itself prove the server lacks support.</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">
+      The baseline handshake validates certificate trust and hostname. Legacy,
+      weak-cipher, and hybrid-group checks are negotiation-only probes; they do
+      not send application data or validate the peer certificate. The weak-cipher
+      probe lowers the local cipher security level only for that handshake.
+    </p>
+  </section>
+
+  <section class="card" aria-labelledby="http-posture">
+    <h2 id="http-posture">HTTP security posture</h2>
+    <table>
+      <tbody>
+        <tr><th>Initial URL</th><td>http://127.0.0.1:8080/</td></tr>
+        <tr><th>Final URL</th><td>http://127.0.0.1:8080/</td></tr>
+        <tr><th>HTTP status</th><td>200</td></tr>
+        <tr><th>HTTP to HTTPS redirect</th><td>Not observed</td></tr>
+      </tbody>
+    </table>
+    <h3>Security headers</h3>
+    <table>
+      <thead><tr><th>Header</th><th>Status</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Strict-Transport-Security</td>
+          <td>Missing</td>
+          <td>—</td>
+        </tr>
+        <tr>
+          <td>Content-Security-Policy</td>
+          <td>Present</td>
+          <td>default-src 'self'; frame-ancestors 'none'</td>
+        </tr>
+        <tr>
+          <td>X-Frame-Options</td>
+          <td>Missing</td>
+          <td>—</td>
+        </tr>
+        <tr>
+          <td>X-Content-Type-Options</td>
+          <td>Present</td>
+          <td>nosniff</td>
+        </tr>
+      </tbody>
+    </table>
+    <h3>Technology hints</h3>
+    <ul>
+      <li>server: Example/1.0</li>
+      <li>HTML generator: Sample App</li>
+    </ul>
+    <p class="muted">Technology strings are passive response hints and are not proof of a vulnerable component.</p>
+  </section>
+
+  <section class="card" aria-labelledby="zap-alerts">
+    <h2 id="zap-alerts">OWASP ZAP passive report</h2>
+    <p>Source format: json · Alerts: 1</p>
+    <p>Source report integrity · SHA-256: <code>06690fca4de830a81a6985af98ed13b0385b4e09115ee9e818041f35a55780cd</code></p>
+    <table>
+      <thead><tr><th>Severity</th><th>Alert</th><th>URL</th><th>Method / parameter</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="severity MEDIUM">MEDIUM</td>
+          <td>Cookie Without HttpOnly Flag</td>
+          <td>http://127.0.0.1:8080/</td>
+          <td>GET</td>
+          <td>
+            A session cookie is missing the HttpOnly attribute.
+<p>Cookie evidence redacted.</p><p><strong>Suggested solution:</strong> Set HttpOnly on session cookies where client-side access is not required.</p>          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="muted">This section ingests an existing report only; it does not launch OWASP ZAP or perform active tests.</p>
+  </section>
+
+  <section aria-labelledby="detailed-findings">
+    <h2 id="detailed-findings">Detailed findings (4)</h2>
+      <article class="card finding">
+        <h3>1. Open network service observed</h3>
+        <p class="severity INFO">
+          INFO · base score 0
+        </p>
+        <p>The evidence reports this network port as open; review whether the service is expected.</p>
+        <table>
+          <tbody>
+            <tr><th>Asset</th><td>localhost</td></tr>
+            <tr><th>Service</th><td>http</td></tr>
+            <tr><th>Port</th><td>8080/tcp</td></tr>
+          </tbody>
+        </table>
+        <h4>Business impact</h4>
+        <p>An unexpected listener may expand the host's attack surface; this observation alone does not establish a vulnerability.</p>
+        <h4>Remediation</h4>
+        <ul>
+          <li>Confirm the service is required and owned by the responsible team.</li>
+          <li>Restrict access to approved users and network segments, or disable it if unnecessary.</li>
+        </ul>
+        <h4>Verification</h4>
+        <p>MANUAL CHECK: Compare the observed service with the approved asset inventory and host configuration.</p>
+        <h4>Mapped controls</h4>
+        <ul>
+          <li>
+            <strong>ISO/IEC 27001:2022 A.8.20 — Network security</strong>:
+            Review whether the observed network service is necessary and appropriately protected.
+          </li>
+          <li>
+            <strong>ISO/IEC 27001:2022 A.8.21 — Security of network services</strong>:
+            Review the security requirements and configuration of the exposed service.
+          </li>
+        </ul>
+      </article>
+      <article class="card finding">
+        <h3>2. Hybrid post-quantum TLS group not confirmed</h3>
+        <p class="severity LOW">
+          LOW · base score 20
+        </p>
+        <p>X25519MLKEM768 was not confirmed by this handshake; this does not by itself prove the server lacks support.</p>
+        <table>
+          <tbody>
+            <tr><th>Asset</th><td>127.0.0.1</td></tr>
+            <tr><th>Service</th><td>TLS</td></tr>
+            <tr><th>Port</th><td>443/tcp</td></tr>
+            <tr><th>Observed version</th><td>TLSv1.3</td></tr>
+          </tbody>
+        </table>
+        <h4>Business impact</h4>
+        <p>Post-quantum readiness was not confirmed; this is a readiness gap, not evidence that the endpoint is currently vulnerable.</p>
+        <h4>Remediation</h4>
+        <ul>
+          <li>Confirm the TLS client and server support the X25519MLKEM768 hybrid group.</li>
+          <li>Track vendor support and test hybrid negotiation in a controlled environment before enabling it in production.</li>
+        </ul>
+        <h4>Verification</h4>
+        <p>MANUAL CHECK: Verify X25519MLKEM768 support in both TLS stacks; treat client-side unsupported status as unassessed.</p>
+        <h4>Mapped controls</h4>
+        <ul>
+          <li>
+            <strong>ISO/IEC 27001:2022 A.8.24 — Use of cryptography</strong>:
+            Review cryptographic protocols, algorithms, and certificate validation against organizational policy.
+          </li>
+          <li>
+            <strong>ISO/IEC 27001:2022 A.8.21 — Security of network services</strong>:
+            Review transport security requirements for the exposed network service.
+          </li>
+        </ul>
+      </article>
+      <article class="card finding">
+        <h3>3. HTTP does not redirect to HTTPS</h3>
+        <p class="severity MEDIUM">
+          MEDIUM · base score 55
+        </p>
+        <p>The observed HTTP response did not redirect the target to HTTPS.</p>
+        <table>
+          <tbody>
+            <tr><th>Asset</th><td>127.0.0.1</td></tr>
+            <tr><th>Service</th><td>HTTP</td></tr>
+            <tr><th>Port</th><td>8080/tcp</td></tr>
+          </tbody>
+        </table>
+        <h4>Business impact</h4>
+        <p>Users reaching the HTTP endpoint may continue over an unencrypted connection if secure transport is not enforced.</p>
+        <h4>Remediation</h4>
+        <ul>
+          <li>Configure the HTTP endpoint to redirect to the corresponding HTTPS URL.</li>
+          <li>Verify the redirect preserves the intended host and does not create an open redirect.</li>
+        </ul>
+        <h4>Verification</h4>
+        <p>MANUAL CHECK: Request the authorized HTTP endpoint and confirm it redirects to HTTPS on the same approved host.</p>
+        <h4>Mapped controls</h4>
+        <ul>
+          <li>
+            <strong>ISO/IEC 27001:2022 A.8.21 — Security of network services</strong>:
+            Review secure transport and web-service configuration.
+          </li>
+          <li>
+            <strong>OWASP Top 10:2021 A05:2021 — Security Misconfiguration</strong>:
+            Review missing or unsafe web security configuration.
+          </li>
+        </ul>
+      </article>
+      <article class="card finding">
+        <h3>4. Cookie Without HttpOnly Flag</h3>
+        <p class="severity MEDIUM">
+          MEDIUM · base score 55
+        </p>
+        <p>OWASP ZAP reported: A session cookie is missing the HttpOnly attribute. Evidence: Cookie evidence redacted. Suggested solution: Set HttpOnly on session cookies where client-side access is not required.</p>
+        <table>
+          <tbody>
+            <tr><th>Asset</th><td>127.0.0.1</td></tr>
+            <tr><th>Service</th><td>Web application</td></tr>
+            <tr><th>Port</th><td>8080/tcp</td></tr>
+          </tbody>
+        </table>
+        <h4>Business impact</h4>
+        <p>A session cookie without HttpOnly may be accessible to client-side scripts, increasing the impact of script injection.</p>
+        <h4>Remediation</h4>
+        <ul>
+          <li>Set the HttpOnly attribute on session and authentication cookies.</li>
+          <li>Confirm application features do not require script access to those cookies.</li>
+        </ul>
+        <h4>Verification</h4>
+        <p>MANUAL CHECK: Review the authorized response's Set-Cookie attributes and confirm sensitive cookies include HttpOnly.</p>
+        <h4>Mapped controls</h4>
+        <ul>
+          <li>
+            <strong>ISO/IEC 27001:2022 A.8.5 — Secure authentication</strong>:
+            Protect authentication and session cookies from unintended access.
+          </li>
+          <li>
+            <strong>OWASP Top 10:2021 A07:2021 — Identification and Authentication Failures</strong>:
+            Cookie flags help protect authenticated sessions.
+          </li>
+        </ul>
+      </article>
+  </section>
+
+  <footer>
+    <p>Evidence integrity · SHA-256</p>
+    <code>4fda5a0e848e8b847d0f714fa8fc126b1ac3ceb49269a299bf660d99ca5d2292</code>
+    <p class="muted">This report reflects only the supplied scan evidence and deterministic analysis.</p>
+  </footer>
+</main>
+</body>
+</html>

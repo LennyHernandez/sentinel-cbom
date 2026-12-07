@@ -261,7 +261,8 @@ class RiskEngine:
                 )
             )
 
-        port = 443 if final_scheme == "https" else 80
+        final_parts = urlsplit(analysis.final_url)
+        port = final_parts.port or (443 if final_scheme == "https" else 80)
         return [
             _web_finding(
                 target=analysis.target,
@@ -370,10 +371,11 @@ class RiskEngine:
                     severity=Severity.INFO if not_assessed else Severity.LOW,
                     score=0 if not_assessed else 20,
                     description=(
-                        "The local TLS library cannot test X25519MLKEM768; this says "
+                        "The local OpenSSL client cannot test X25519MLKEM768; this says "
                         "nothing about the server's support."
                         if analysis.post_quantum_status == "client_unavailable"
-                        else "X25519MLKEM768 was not tested because the probe time budget expired."
+                        else "The probe did not produce enough information to verify "
+                        "X25519MLKEM768."
                         if analysis.post_quantum_status == "not_tested"
                         else "X25519MLKEM768 was not confirmed by this handshake; this "
                         "does not by itself prove the server lacks support."

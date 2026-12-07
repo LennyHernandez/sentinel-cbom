@@ -53,6 +53,15 @@ def audit(
             help="Inspect HTTP security headers and same-host redirects.",
         ),
     ] = False,
+    http_port: Annotated[
+        int,
+        typer.Option(
+            "--http-port",
+            min=1,
+            max=65535,
+            help="HTTP port to inspect when --check-http is enabled.",
+        ),
+    ] = 80,
     zap_report: Annotated[
         Path | None,
         typer.Option(
@@ -91,7 +100,10 @@ def audit(
         evidence = orchestrator.collect_results((scan_result,))[0]
         http_analysis = None
         if check_http or audit_profile.httpx.enabled:
-            http_result = HTTPXScanner(orchestrator.scope_manager).run(
+            http_result = HTTPXScanner(
+                orchestrator.scope_manager,
+                port=http_port,
+            ).run(
                 authorized_target,
                 timeout_seconds=audit_profile.httpx.timeout_seconds,
             )
