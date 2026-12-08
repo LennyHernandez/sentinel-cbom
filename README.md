@@ -6,8 +6,7 @@
 HTTP security headers, and passive OWASP ZAP reports.**
 
 Sentinel AI combines authorized checks with deterministic risk analysis,
-evidence integrity hashes, and HTML/PDF reporting. It is designed as a
-transparent portfolio project—not as an autonomous penetration-testing tool.
+evidence integrity hashes, and HTML/PDF reporting. 
 
 ![Sentinel AI architecture](docs/architecture.png)
 
