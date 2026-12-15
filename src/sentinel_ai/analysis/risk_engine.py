@@ -13,6 +13,7 @@ from sentinel_ai.analysis.evidence import (
     HostEvidence,
     PortEvidence,
 )
+from sentinel_ai.analysis.models import ScoreBreakdownItem
 from sentinel_ai.scanners.httpx import HTTPXAnalysis
 from sentinel_ai.scanners.tls import CryptoInventoryItem, TLSAnalysis
 from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
@@ -54,12 +55,7 @@ class RiskFinding(BaseModel):
     source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class CryptoScoreBreakdownItem(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    rule: str
-    points_applied: int
-    reason: str
+CryptoScoreBreakdownItem = ScoreBreakdownItem
 
 
 class RiskReport(BaseModel):
@@ -77,7 +73,13 @@ class RiskReport(BaseModel):
     ] | None = None
     crypto_posture_assessed: bool = False
     crypto_inventory: tuple[CryptoInventoryItem, ...] = ()
-    score_breakdown: tuple[CryptoScoreBreakdownItem, ...] = ()
+    score_breakdown: tuple[ScoreBreakdownItem, ...] = ()
+    crypto_agility_score: int = Field(default=0, ge=0, le=100)
+    crypto_agility_label: Literal[
+        "High-Agility", "Moderate-Agility", "Rigid-Legacy"
+    ] = "Rigid-Legacy"
+    crypto_agility_assessed: bool = False
+    agility_breakdown: tuple[ScoreBreakdownItem, ...] = ()
     discarded_evidence: tuple[DiscardedEvidence, ...] = ()
 
 
@@ -238,6 +240,10 @@ class RiskEngine:
             tls_analysis,
             crypto_inventory,
         )
+        agility_score, agility_label, agility_breakdown = _crypto_agility(
+            tls_analysis,
+            crypto_inventory,
+        )
         return RiskReport(
             target=evidence.target,
             findings=tuple(findings),
@@ -246,6 +252,10 @@ class RiskEngine:
             crypto_posture_assessed=tls_analysis is not None,
             crypto_inventory=crypto_inventory,
             score_breakdown=score_breakdown,
+            crypto_agility_score=agility_score,
+            crypto_agility_label=agility_label,
+            crypto_agility_assessed=tls_analysis is not None,
+            agility_breakdown=agility_breakdown,
             discarded_evidence=discarded_evidence,
         )
 
@@ -705,6 +715,7 @@ def _crypto_inventory(analysis: TLSAnalysis) -> tuple[CryptoInventoryItem, ...]:
             cipher_suite=analysis.cipher_suite,
             cert_signature_algorithm=analysis.cert_signature_algorithm,
             cert_public_key_algorithm=analysis.cert_public_key_algorithm,
+            cert_public_key_size=analysis.cert_public_key_size,
             cert_valid_until=analysis.certificate_expires_at,
             cert_days_remaining=days_remaining,
             pqc_hybrid_status=status,
@@ -754,7 +765,7 @@ def _crypto_posture(
     elif 0 <= days_remaining <= 90:
         points = 40
         reason = f"Certificate expires in {days_remaining} days (within 90 days)."
-    elif days_remaining <= 398:
+    elif 91 <= days_remaining <= 398:
         points = 20
         reason = f"Certificate expires in {days_remaining} days (within 398 days)."
     else:
@@ -819,6 +830,124 @@ def _crypto_posture(
         label = "HNDL-Exposed"
     else:
         label = "Critical-Legacy"
+    return score, label, tuple(breakdown)
+
+
+def _crypto_agility(
+    analysis: TLSAnalysis | None,
+    inventory: tuple[CryptoInventoryItem, ...],
+) -> tuple[int, str, tuple[ScoreBreakdownItem, ...]]:
+    if analysis is None:
+        return 0, "Rigid-Legacy", ()
+
+    item = inventory[0]
+    breakdown: list[ScoreBreakdownItem] = []
+    score = 0
+    days_remaining = item.cert_days_remaining
+    if days_remaining is not None and 0 <= days_remaining <= 90:
+        rotation_points = 40
+        rotation_reason = (
+            f"Certificate expires in {days_remaining} days; within the 90-day "
+            "rotation window."
+        )
+    elif days_remaining is not None and 91 <= days_remaining <= 398:
+        rotation_points = 20
+        rotation_reason = (
+            f"Certificate expires in {days_remaining} days; within the 398-day "
+            "maximum window."
+        )
+    else:
+        rotation_points = 0
+        rotation_reason = (
+            "Certificate is expired."
+            if days_remaining is not None and days_remaining < 0
+            else "Certificate expires after 398 days or its remaining lifetime is unknown."
+        )
+    score += rotation_points
+    breakdown.append(
+        ScoreBreakdownItem(
+            rule="certificate_rotation_window",
+            points_applied=rotation_points,
+            reason=rotation_reason,
+        )
+    )
+
+    legacy_versions = _legacy_tls_versions(analysis)
+    legacy_points = 0 if legacy_versions else 25
+    legacy_reason = (
+        f"Legacy TLS protocols are accepted: {', '.join(legacy_versions)}."
+        if legacy_versions
+        else "No TLS 1.0 or TLS 1.1 support was detected."
+    )
+    score += legacy_points
+    breakdown.append(
+        ScoreBreakdownItem(
+            rule="legacy_protocol_support",
+            points_applied=legacy_points,
+            reason=legacy_reason,
+        )
+    )
+
+    signature_algorithm = (analysis.cert_signature_algorithm or "").casefold()
+    public_key_algorithm = (analysis.cert_public_key_algorithm or "").casefold()
+    if (
+        "ecdsa" in signature_algorithm
+        or "ed25519" in signature_algorithm
+        or "ed25519" in public_key_algorithm
+        or "ecpublickey" in public_key_algorithm
+    ):
+        algorithm_points = 20
+        algorithm_reason = "Certificate uses ECDSA or Ed25519."
+    elif (
+        ("rsa" in signature_algorithm or "rsa" in public_key_algorithm)
+        and analysis.cert_public_key_size is not None
+        and analysis.cert_public_key_size >= 2048
+    ):
+        algorithm_points = 10
+        algorithm_reason = (
+            f"Certificate uses RSA with a {analysis.cert_public_key_size}-bit public key."
+        )
+    else:
+        algorithm_points = 0
+        algorithm_reason = (
+            "Certificate signing or public-key algorithm is unknown or below policy."
+        )
+    score += algorithm_points
+    breakdown.append(
+        ScoreBreakdownItem(
+            rule="certificate_algorithm_modernity",
+            points_applied=algorithm_points,
+            reason=algorithm_reason,
+        )
+    )
+
+    if _pqc_hybrid_confirmed(analysis):
+        negotiation_points = 15
+        negotiation_reason = "X25519MLKEM768 hybrid negotiation was confirmed."
+    elif (
+        analysis.tls_version == "TLSv1.3"
+        and analysis.post_quantum_status == "not_confirmed"
+    ):
+        negotiation_points = 8
+        negotiation_reason = "TLS 1.3 was negotiated without confirmed hybrid PQC."
+    else:
+        negotiation_points = 0
+        negotiation_reason = "Modern or hybrid negotiation was not confirmed."
+    score += negotiation_points
+    breakdown.append(
+        ScoreBreakdownItem(
+            rule="modern_key_exchange",
+            points_applied=negotiation_points,
+            reason=negotiation_reason,
+        )
+    )
+
+    if score >= 80:
+        label = "High-Agility"
+    elif score >= 50:
+        label = "Moderate-Agility"
+    else:
+        label = "Rigid-Legacy"
     return score, label, tuple(breakdown)
 
 

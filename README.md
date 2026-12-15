@@ -79,6 +79,29 @@ excluded and listed as `discarded_evidence`. The score's `score_breakdown`
 records its deterministic point changes; accepted TLS 1.0/1.1 deduct 20 points
 and cap the label at `Transitional-Legacy`, while a confirmed weak cipher
 deducts 15. `sentinel-ai diff` warns when comparing different audit targets.
+The independent **Crypto Agility Score (0–100)** scores certificate rotation,
+legacy TLS support, certificate key strength, and modern/hybrid negotiation.
+Historical diffs show both score deltas and classify matching endpoints as
+`migrated_to_pqc`, `legacy_tls_remediated`, `regressed`, or `unchanged`.
+
+Generate an Ed25519 key pair, sign an exported verdict, and verify its
+integrity and authorship:
+
+```bash
+sentinel-ai keygen --out-dir keys
+sentinel-ai audit \
+  --target scanme.nmap.org \
+  --profile examples/perfil_rapido.yaml \
+  --nmap-xml examples/sample_nmap.xml \
+  --format html --output reports/signed-audit.html \
+  --json-out reports/signed-audit.json \
+  --sign-key keys/sentinel_signing_private.pem
+sentinel-ai verify reports/signed-audit.json \
+  --pub-key keys/sentinel_signing_public.pem
+```
+
+Keep the private key secure and distribute the public-key fingerprint through a
+trusted channel.
 
 ## Quick start
 

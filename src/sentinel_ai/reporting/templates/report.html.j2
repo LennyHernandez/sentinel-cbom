@@ -41,6 +41,15 @@
     {% endif %}
   </header>
 
+  {% if signature %}
+  <section class="card" aria-labelledby="signature-status">
+    <h2 id="signature-status">Report authenticity</h2>
+    <p><strong>Signed (Ed25519)</strong></p>
+    <p>Public key fingerprint · SHA-256: <code>{{ signature.public_key_fingerprint }}</code></p>
+    <p>Signed payload integrity · SHA-256: <code>{{ signature.integrity_sha256 }}</code></p>
+  </section>
+  {% endif %}
+
   <section class="card" aria-labelledby="executive-summary">
     <h2 id="executive-summary">Executive summary</h2>
     <p>{{ executive_summary }}</p>
@@ -68,6 +77,25 @@
       <thead><tr><th>Rule</th><th>Points</th><th>Reason</th></tr></thead>
       <tbody>
       {% for item in score_breakdown %}
+        <tr><td>{{ item.rule }}</td><td>{{ "%+d"|format(item.points_applied) }}</td><td>{{ item.reason }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% else %}
+    <p><strong>Not assessed</strong> — TLS scanning was not included in this audit.</p>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="crypto-agility-score">
+    <h2 id="crypto-agility-score">Crypto Agility Score (0–100)</h2>
+    {% if crypto_agility.assessed %}
+    <p><strong>{{ crypto_agility.score }}/100 · {{ crypto_agility.label }}</strong></p>
+    {% if agility_breakdown %}
+    <table class="compact-table">
+      <thead><tr><th>Rule</th><th>Points</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for item in agility_breakdown %}
         <tr><td>{{ item.rule }}</td><td>{{ "%+d"|format(item.points_applied) }}</td><td>{{ item.reason }}</td></tr>
       {% endfor %}
       </tbody>
@@ -109,7 +137,7 @@
           <td>{{ item.tls_version or "Unknown" }}</td>
           <td>{{ item.key_exchange_group or "Not confirmed" }}</td>
           <td>{{ item.cipher_suite or "Unknown" }}</td>
-          <td>{{ item.cert_signature_algorithm or "Unknown" }} / {{ item.cert_public_key_algorithm or "Unknown" }}</td>
+          <td>{{ item.cert_signature_algorithm or "Unknown" }} / {{ item.cert_public_key_algorithm or "Unknown" }}{% if item.cert_public_key_size %} ({{ item.cert_public_key_size }} bits){% endif %}</td>
           <td>{{ item.cert_valid_until or "Unknown" }} / {{ item.cert_days_remaining if item.cert_days_remaining is not none else "Unknown" }}</td>
           <td>{{ item.pqc_hybrid_status }}</td>
           <td>{{ "Yes" if item.crypto_agility_ready else "No" }}</td>

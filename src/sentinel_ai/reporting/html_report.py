@@ -6,6 +6,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from sentinel_ai.analysis.ai_analyst import AIAnalysis
 from sentinel_ai.analysis.risk_engine import RiskReport, Severity
+from sentinel_ai.core.signing import SignatureBlock
 from sentinel_ai.scanners.httpx import HTTPXAnalysis
 from sentinel_ai.scanners.tls import TLSAnalysis
 from sentinel_ai.scanners.zap import ZAPAnalysis
@@ -28,6 +29,7 @@ def render_html(
     http_analysis: HTTPXAnalysis | None = None,
     zap_analysis: ZAPAnalysis | None = None,
     report_note: str | None = None,
+    signature: SignatureBlock | None = None,
 ) -> str:
     if not _SHA256_PATTERN.fullmatch(evidence_sha256):
         raise ValueError("Evidence SHA-256 must be 64 lowercase hexadecimal characters")
@@ -39,8 +41,13 @@ def render_html(
         ai_analysis.crypto_posture_score != risk_report.crypto_posture_score
         or ai_analysis.crypto_posture_label != risk_report.crypto_posture_label
         or ai_analysis.score_breakdown != risk_report.score_breakdown
+        or ai_analysis.crypto_agility_score != risk_report.crypto_agility_score
+        or ai_analysis.crypto_agility_label != risk_report.crypto_agility_label
+        or ai_analysis.crypto_agility_assessed
+        != risk_report.crypto_agility_assessed
+        or ai_analysis.agility_breakdown != risk_report.agility_breakdown
     ):
-        raise ValueError("AI analysis crypto posture does not match the risk report")
+        raise ValueError("AI analysis crypto scores do not match the risk report")
     if tls_analysis is not None and tls_analysis.target != risk_report.target:
         raise ValueError("TLS analysis target does not match the report target")
     if http_analysis is not None and http_analysis.target != risk_report.target:
@@ -148,8 +155,15 @@ def render_html(
             "assessed": risk_report.crypto_posture_assessed,
         },
         score_breakdown=ai_analysis.score_breakdown,
+        crypto_agility={
+            "score": risk_report.crypto_agility_score,
+            "label": risk_report.crypto_agility_label,
+            "assessed": risk_report.crypto_agility_assessed,
+        },
+        agility_breakdown=ai_analysis.agility_breakdown,
         crypto_inventory=risk_report.crypto_inventory,
         discarded_evidence=risk_report.discarded_evidence,
+        signature=signature,
         tls_posture=tls_posture,
         http_analysis=http_analysis,
         zap_analysis=zap_analysis,

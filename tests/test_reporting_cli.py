@@ -47,6 +47,8 @@ def test_cli_generates_html_report_with_evidence_hash(tmp_path):
     assert "Executive summary" in html
     assert "Severity summary" in html
     assert "Crypto Posture Score (0–100)" in html
+    assert "Crypto Agility Score (0–100)" in html
+    assert "Not assessed" in html
     assert "Score breakdown" not in html
     assert "CBOM Inventory" in html
     assert "Open network service observed" in html
@@ -201,6 +203,8 @@ def test_check_tls_adds_crypto_findings_and_posture_to_report(tmp_path, monkeypa
     html = output.read_text(encoding="utf-8")
     assert "Postura Criptográfica y Preparación Post-Cuántica" in html
     assert "Score breakdown" in html
+    assert "Crypto Agility Score (0–100)" in html
+    assert "certificate_algorithm_modernity" in html
     assert "TLSv1.1" in html
     assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in html
     assert "X25519MLKEM768" in html
@@ -360,6 +364,8 @@ def test_cli_exports_verdict_and_diff_reports_classical_to_hybrid_migration(
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     current = json.loads(current_path.read_text(encoding="utf-8"))
     assert baseline["evidence_sha256"] == current["evidence_sha256"]
+    assert "crypto_agility_score" in baseline
+    assert "agility_breakdown" in baseline
     assert baseline["crypto_inventory"][0]["pqc_hybrid_status"] == "not_confirmed"
     assert current["crypto_inventory"][0]["pqc_hybrid_status"] == "confirmed"
 
@@ -376,6 +382,15 @@ def test_cli_exports_verdict_and_diff_reports_classical_to_hybrid_migration(
         in diff_result.output
     )
     assert "127.0.0.1:443" in diff_result.output
+    expected_agility_delta = (
+        current["crypto_agility_score"] - baseline["crypto_agility_score"]
+    )
+    assert (
+        f"Crypto Agility Score: {baseline['crypto_agility_score']} -> "
+        f"{current['crypto_agility_score']} (delta +{expected_agility_delta})"
+        in diff_result.output
+    )
+    assert "127.0.0.1:443: migrated_to_pqc" in diff_result.output
 
     diff_html_path = tmp_path / "diff.html"
     html_result = _RUNNER.invoke(
@@ -394,6 +409,75 @@ def test_cli_exports_verdict_and_diff_reports_classical_to_hybrid_migration(
     assert "Classical to hybrid PQC migrations" in diff_html_path.read_text(
         encoding="utf-8"
     )
+
+
+def test_diff_reports_legacy_tls_remediation_and_agility_html(tmp_path):
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    shared_inventory = [
+        {
+            "target": "api.example",
+            "port": 443,
+            "tls_version": "TLSv1.3",
+            "pqc_hybrid_status": "not_confirmed",
+            "key_exchange_group": None,
+        }
+    ]
+    baseline_path.write_text(
+        json.dumps(
+            {
+                "target": "api.example",
+                "crypto_posture_score": 60,
+                "crypto_agility_score": 35,
+                "crypto_inventory": shared_inventory,
+                "legacy_tls_protocols": ["TLSv1.1"],
+                "findings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    current_path.write_text(
+        json.dumps(
+            {
+                "target": "api.example",
+                "crypto_posture_score": 75,
+                "crypto_agility_score": 60,
+                "crypto_inventory": shared_inventory,
+                "legacy_tls_protocols": [],
+                "findings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    text_result = _RUNNER.invoke(
+        cli.app,
+        ["diff", str(baseline_path), str(current_path)],
+    )
+
+    assert text_result.exit_code == 0, text_result.output
+    assert "Crypto Posture Score: 60 -> 75 (delta +15)" in text_result.output
+    assert "Crypto Agility Score: 35 -> 60 (delta +25)" in text_result.output
+    assert "api.example:443: legacy_tls_remediated" in text_result.output
+
+    html_path = tmp_path / "evolution.html"
+    html_result = _RUNNER.invoke(
+        cli.app,
+        [
+            "diff",
+            str(baseline_path),
+            str(current_path),
+            "--format",
+            "html",
+            "--output",
+            str(html_path),
+        ],
+    )
+    html = html_path.read_text(encoding="utf-8")
+    assert html_result.exit_code == 0, html_result.output
+    assert "Historical Security Comparison" in html
+    assert "Crypto Agility Score" in html
+    assert "legacy_tls_remediated" in html
 
 
 def test_diff_warns_when_targets_differ_in_text_and_html(tmp_path):

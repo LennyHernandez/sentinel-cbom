@@ -3,8 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from sentinel_ai.analysis.models import ScoreBreakdownItem
 from sentinel_ai.analysis.risk_engine import (
-    CryptoScoreBreakdownItem,
     RiskFinding,
     RiskReport,
 )
@@ -33,7 +33,13 @@ class AIAnalysis(BaseModel):
         "HNDL-Exposed",
         "Critical-Legacy",
     ] | None
-    score_breakdown: tuple[CryptoScoreBreakdownItem, ...]
+    score_breakdown: tuple[ScoreBreakdownItem, ...]
+    crypto_agility_score: int = Field(ge=0, le=100)
+    crypto_agility_label: Literal[
+        "High-Agility", "Moderate-Agility", "Rigid-Legacy"
+    ]
+    crypto_agility_assessed: bool
+    agility_breakdown: tuple[ScoreBreakdownItem, ...]
 
 
 class AIAnalyst:
@@ -56,6 +62,10 @@ class AIAnalyst:
             crypto_posture_score=risk_report.crypto_posture_score,
             crypto_posture_label=risk_report.crypto_posture_label,
             score_breakdown=risk_report.score_breakdown,
+            crypto_agility_score=risk_report.crypto_agility_score,
+            crypto_agility_label=risk_report.crypto_agility_label,
+            crypto_agility_assessed=risk_report.crypto_agility_assessed,
+            agility_breakdown=risk_report.agility_breakdown,
         )
 
     @staticmethod

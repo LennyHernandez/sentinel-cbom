@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
+from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel_ai.core.execution import (
@@ -64,6 +66,7 @@ class CryptoInventoryItem(BaseModel):
     cipher_suite: str | None
     cert_signature_algorithm: str | None
     cert_public_key_algorithm: str | None
+    cert_public_key_size: int | None = None
     cert_valid_until: str | None
     cert_days_remaining: int | None
     pqc_hybrid_status: Literal["confirmed", "not_confirmed", "client_unavailable"]
@@ -87,6 +90,7 @@ class TLSAnalysis(BaseModel):
     certificate_expires_at: str | None
     cert_signature_algorithm: str | None = None
     cert_public_key_algorithm: str | None = None
+    cert_public_key_size: int | None = None
     legacy_protocols_supported: tuple[str, ...] = ()
     weak_cipher_suite: str | None = None
     post_quantum_group: str
@@ -260,7 +264,11 @@ class TLSAnalyzer(BaseScanner):
             )
 
         certificate = observation.certificate
-        signature_algorithm, public_key_algorithm = _certificate_algorithms(
+        (
+            signature_algorithm,
+            public_key_algorithm,
+            public_key_size,
+        ) = _certificate_algorithms(
             observation.certificate_der
         )
         return TLSAnalysis(
@@ -281,6 +289,7 @@ class TLSAnalyzer(BaseScanner):
             certificate_expires_at=_certificate_expiry(certificate),
             cert_signature_algorithm=signature_algorithm,
             cert_public_key_algorithm=public_key_algorithm,
+            cert_public_key_size=public_key_size,
             post_quantum_group=_POST_QUANTUM_GROUP,
             post_quantum_status="not_tested",
         )
@@ -663,6 +672,7 @@ def _crypto_inventory_item(
         cipher_suite=analysis.cipher_suite,
         cert_signature_algorithm=analysis.cert_signature_algorithm,
         cert_public_key_algorithm=analysis.cert_public_key_algorithm,
+        cert_public_key_size=analysis.cert_public_key_size,
         cert_valid_until=valid_until,
         cert_days_remaining=days_remaining,
         pqc_hybrid_status=pqc_status,
@@ -686,13 +696,18 @@ def _observed_key_exchange_group(probe_notes: tuple[str, ...]) -> str | None:
 
 def _certificate_algorithms(
     certificate_der: bytes | None,
-) -> tuple[str | None, str | None]:
+) -> tuple[str | None, str | None, int | None]:
     if not certificate_der:
-        return None, None
+        return None, None, None
+    try:
+        certificate = x509.load_der_x509_certificate(certificate_der)
+        public_key_size = getattr(certificate.public_key(), "key_size", None)
+    except (UnsupportedAlgorithm, ValueError):
+        public_key_size = None
     try:
         certificate_fields, _ = _der_children(certificate_der)
         if len(certificate_fields) < 2:
-            return None, None
+            return None, None, public_key_size
         tbs_fields, _ = _der_children(certificate_fields[0])
         offset = 1 if tbs_fields and tbs_fields[0][0] == 0xA0 else 0
         public_key_info = tbs_fields[offset + 5]
@@ -702,9 +717,11 @@ def _certificate_algorithms(
         signature_oid = _der_oid(signature_fields[0])
         public_key_oid = _der_oid(algorithm_fields[0])
     except (IndexError, TypeError, ValueError):
-        return None, None
-    return _OID_NAMES.get(signature_oid, signature_oid), _OID_NAMES.get(
-        public_key_oid, public_key_oid
+        return None, None, public_key_size
+    return (
+        _OID_NAMES.get(signature_oid, signature_oid),
+        _OID_NAMES.get(public_key_oid, public_key_oid),
+        public_key_size,
     )
 
 

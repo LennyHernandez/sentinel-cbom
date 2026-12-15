@@ -15,6 +15,13 @@ from sentinel_ai.analysis.risk_engine import RiskEngine
 from sentinel_ai.core.config import load_profile
 from sentinel_ai.core.execution import ScanResult
 from sentinel_ai.core.orchestrator import Orchestrator
+from sentinel_ai.core.signing import (
+    SignatureBlock,
+    SignatureVerificationError,
+    generate_keypair,
+    sign_verdict,
+    verify_verdict,
+)
 from sentinel_ai.reporting.html_report import render_html
 from sentinel_ai.reporting.pdf_report import PdfUnavailableError, write_pdf
 from sentinel_ai.scanners.httpx import HTTPXAnalysis, HTTPXScanner
@@ -29,6 +36,23 @@ app = typer.Typer(
 @app.callback()
 def main() -> None:
     """Analyze existing scan evidence and generate an audit report."""
+
+
+@app.command()
+def keygen(
+    out_dir: Annotated[
+        Path,
+        typer.Option("--out-dir", help="Directory for the generated Ed25519 PEM keys."),
+    ],
+) -> None:
+    try:
+        private_path, public_path, fingerprint = generate_keypair(out_dir)
+        typer.echo(f"Private key: {private_path}")
+        typer.echo(f"Public key: {public_path}")
+        typer.echo(f"Public key fingerprint: {fingerprint}")
+    except (OSError, ValueError) as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
 
 
 @app.command()
@@ -93,8 +117,17 @@ def audit(
             help="Write the deterministic structured audit verdict as JSON.",
         ),
     ] = None,
+    sign_key: Annotated[
+        Path | None,
+        typer.Option(
+            "--sign-key",
+            help="Sign the JSON verdict with an Ed25519 private key.",
+        ),
+    ] = None,
 ) -> None:
     try:
+        if sign_key is not None and json_out is None:
+            raise ValueError("--sign-key requires --json-out to write the signed verdict.")
         audit_profile = load_profile(profile)
         orchestrator = Orchestrator(audit_profile)
         audit_plan = orchestrator.build_plan(target)
@@ -167,6 +200,31 @@ def audit(
             risk_report.model_dump_json(),
             evidence.raw_xml_sha256,
         )
+        verdict_payload: dict[str, object] = {
+            **risk_report.model_dump(mode="json"),
+            "evidence_sha256": evidence.raw_xml_sha256,
+            "evidence_hashes": {
+                "nmap_xml": evidence.raw_xml_sha256,
+                **(
+                    {"zap_report": zap_analysis.raw_report_sha256}
+                    if zap_analysis is not None
+                    else {}
+                ),
+            },
+            "legacy_tls_protocols": (
+                list(validated_evidence.tls_analysis.legacy_protocols_supported)
+                if validated_evidence.tls_analysis is not None
+                else []
+            ),
+            "asset_criticality": audit_profile.asset_criticality,
+            "data_retention_years": audit_profile.data_retention_years,
+        }
+        signature: SignatureBlock | None = None
+        if sign_key is not None:
+            signature = sign_verdict(verdict_payload, sign_key)
+            verdict_payload["signature"] = signature.model_dump(mode="json")
+        if json_out is not None:
+            _write_json(verdict_payload, json_out)
         html_content = render_html(
             risk_report,
             analysis,
@@ -174,30 +232,8 @@ def audit(
             validated_evidence.tls_analysis,
             validated_evidence.http_analysis,
             validated_evidence.zap_analysis,
+            signature=signature,
         )
-        if json_out is not None:
-            _write_json(
-                {
-                    **risk_report.model_dump(mode="json"),
-                    "evidence_sha256": evidence.raw_xml_sha256,
-                    "evidence_hashes": {
-                        "nmap_xml": evidence.raw_xml_sha256,
-                        **(
-                            {"zap_report": zap_analysis.raw_report_sha256}
-                            if zap_analysis is not None
-                            else {}
-                        ),
-                    },
-                    "legacy_tls_protocols": (
-                        list(tls_analysis.legacy_protocols_supported)
-                        if tls_analysis is not None
-                        else []
-                    ),
-                    "asset_criticality": audit_profile.asset_criticality,
-                    "data_retention_years": audit_profile.data_retention_years,
-                },
-                json_out,
-            )
 
         output_path = output or _default_output_path(authorized_target, report_format)
         if report_format == "pdf":
@@ -208,6 +244,8 @@ def audit(
                 _write_html(html_content, html_path)
                 typer.secho(f"Warning: {exc}", fg=typer.colors.YELLOW, err=True)
                 typer.echo(f"HTML fallback report: {html_path}")
+                if signature is not None:
+                    _echo_signature(signature)
                 return
         else:
             written_path = _write_html(html_content, output_path)
@@ -215,6 +253,8 @@ def audit(
         typer.echo(f"Report generated: {written_path}")
         if json_out is not None:
             typer.echo(f"JSON verdict generated: {json_out}")
+        if signature is not None:
+            _echo_signature(signature)
     except (OSError, PermissionError, ValueError, TypeError) as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
@@ -261,6 +301,30 @@ def diff(
         raise typer.Exit(code=1) from exc
 
 
+@app.command()
+def verify(
+    audit_json: Annotated[
+        Path,
+        typer.Argument(help="Signed audit verdict JSON."),
+    ],
+    pub_key: Annotated[
+        Path,
+        typer.Option("--pub-key", help="Ed25519 public key PEM used to verify the verdict."),
+    ],
+) -> None:
+    try:
+        signature = verify_verdict(_read_json(audit_json), pub_key)
+        typer.echo("Integrity: valid (SHA-256)")
+        typer.echo("Signature: valid (Ed25519)")
+        typer.echo(f"Public key fingerprint: {signature.public_key_fingerprint}")
+    except SignatureVerificationError as exc:
+        typer.secho(f"Verification failed: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    except (OSError, PermissionError, ValueError, TypeError) as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+
+
 def _read_json(path: Path) -> dict[str, object]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -295,6 +359,11 @@ def _write_json(payload: dict[str, object], output_path: Path) -> Path:
     except OSError as exc:
         raise OSError(f"Could not write JSON verdict to {output_path}") from exc
     return output_path
+
+
+def _echo_signature(signature: SignatureBlock) -> None:
+    typer.echo("Signed (Ed25519)")
+    typer.echo(f"Public key fingerprint: {signature.public_key_fingerprint}")
 
 
 if __name__ == "__main__":

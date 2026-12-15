@@ -213,6 +213,27 @@ def test_crypto_posture_score_rewards_hybrid_tls_and_short_certificate_lifetime(
     assert report.crypto_inventory[0].crypto_agility_ready is True
 
 
+def test_crypto_posture_gives_no_certificate_points_when_expired():
+    report = RiskEngine().evaluate(
+        _evidence(),
+        _tls_analysis(
+            certificate_expires_at=(
+                datetime.now(UTC) - timedelta(days=1)
+            ).isoformat(),
+            post_quantum_status="negotiated",
+        ),
+    )
+
+    assert report.crypto_posture_score == 60
+    certificate_score = next(
+        item
+        for item in report.score_breakdown
+        if item.rule == "certificate_crypto_agility"
+    )
+    assert certificate_score.points_applied == 0
+    assert certificate_score.reason == "Certificate is expired."
+
+
 def test_crypto_posture_distinguishes_classical_tls13_and_legacy_tls():
     expires_at = (datetime.now(UTC) + timedelta(days=30)).isoformat()
     engine = RiskEngine()
@@ -284,6 +305,74 @@ def test_crypto_posture_does_not_confirm_a_different_hybrid_group():
         for finding in report.findings
     )
     assert report.crypto_posture_label != "Quantum-Ready"
+
+
+def test_crypto_agility_score_uses_certificate_tls_and_hybrid_inputs():
+    engine = RiskEngine()
+    agile = engine.evaluate(
+        _evidence(),
+        _tls_analysis(
+            certificate_expires_at=(datetime.now(UTC) + timedelta(days=30)).isoformat(),
+            cert_signature_algorithm="ecdsa-with-SHA256",
+            cert_public_key_algorithm="id-ecPublicKey",
+            cert_public_key_size=256,
+            legacy_protocols_supported=(),
+            post_quantum_status="negotiated",
+        ),
+    )
+    rigid = engine.evaluate(
+        _evidence(),
+        _tls_analysis(
+            tls_version="TLSv1.0",
+            certificate_expires_at=(
+                datetime.now(UTC) + timedelta(days=600)
+            ).isoformat(),
+            cert_signature_algorithm="sha256WithRSAEncryption",
+            cert_public_key_algorithm="rsaEncryption",
+            cert_public_key_size=1024,
+            legacy_protocols_supported=("TLSv1",),
+            post_quantum_status="not_confirmed",
+        ),
+    )
+    rsa = engine.evaluate(
+        _evidence(),
+        _tls_analysis(
+            certificate_expires_at=(
+                datetime.now(UTC) + timedelta(days=180)
+            ).isoformat(),
+            cert_signature_algorithm="sha256WithRSAEncryption",
+            cert_public_key_algorithm="rsaEncryption",
+            cert_public_key_size=2048,
+            legacy_protocols_supported=(),
+            post_quantum_status="not_confirmed",
+        ),
+    )
+
+    assert agile.crypto_agility_score == 100
+    assert agile.crypto_agility_label == "High-Agility"
+    assert [item.points_applied for item in agile.agility_breakdown] == [
+        40,
+        25,
+        20,
+        15,
+    ]
+    assert sum(item.points_applied for item in agile.agility_breakdown) == 100
+    assert rigid.crypto_agility_score == 0
+    assert rigid.crypto_agility_label == "Rigid-Legacy"
+    assert [item.points_applied for item in rigid.agility_breakdown] == [
+        0,
+        0,
+        0,
+        0,
+    ]
+    assert rsa.crypto_agility_score == 63
+    assert rsa.crypto_agility_label == "Moderate-Agility"
+    assert [item.points_applied for item in rsa.agility_breakdown] == [
+        20,
+        25,
+        10,
+        8,
+    ]
 
 
 def test_high_criticality_or_long_retention_escalates_unconfirmed_hybrid_only():

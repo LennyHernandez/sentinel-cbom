@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel AI · Historical Security Comparison</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #172033; background: #f4f6fa; }
+    body { margin: 0; padding: 2rem; }
+    main { max-width: 1080px; margin: auto; }
+    .card { background: #fff; border: 1px solid #dce2ec; border-radius: 10px; padding: 1rem; margin: 1rem 0; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .metric { background: #f7f9fc; border-radius: 8px; padding: .8rem; }
+    .warning { color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; padding: .8rem; border-radius: 8px; }
+    table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: .82rem; }
+    th, td { border-bottom: 1px solid #e4e9f1; padding: .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    th { background: #f7f9fc; }
+    .status { font-weight: 700; }
+    .migrated_to_pqc, .legacy_tls_remediated { color: #166534; }
+    .regressed { color: #b91c1c; }
+    .unchanged { color: #475569; }
+    ul { padding-left: 1.25rem; }
+    @media print { body { padding: 0; background: #fff; } .card { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p>Sentinel AI · Historical Security Comparison</p>
+    <h1>Audit evolution</h1>
+    <p><strong>Baseline:</strong> {{ diff.baseline_target }} → <strong>Current:</strong> {{ diff.current_target }}</p>
+    {% if diff.warning %}<p class="warning">{{ diff.warning }}</p>{% endif %}
+  </header>
+
+  <section class="card metrics" aria-label="Score changes">
+    <div class="metric">
+      <h2>Crypto Posture Score</h2>
+      <p><strong>{{ diff.baseline_crypto_posture_score }}/100 → {{ diff.current_crypto_posture_score }}/100</strong></p>
+      <p>Delta: {{ "%+d"|format(diff.crypto_posture_score_delta) }}</p>
+    </div>
+    <div class="metric">
+      <h2>Crypto Agility Score</h2>
+      {% if diff.baseline_crypto_agility_score is not none and diff.current_crypto_agility_score is not none %}
+      <p><strong>{{ diff.baseline_crypto_agility_score }}/100 → {{ diff.current_crypto_agility_score }}/100</strong></p>
+      <p>Delta: {{ "%+d"|format(diff.crypto_agility_score_delta) }}</p>
+      {% else %}
+      <p>Not assessed in one or both audits.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Endpoint evolution</h2>
+    {% if diff.endpoint_evolution %}
+    <table>
+      <thead><tr><th>Endpoint</th><th>Status</th><th>TLS</th><th>Hybrid PQC</th><th>Legacy TLS protocols</th></tr></thead>
+      <tbody>
+      {% for endpoint in diff.endpoint_evolution %}
+        <tr>
+          <td>{{ endpoint.target }}:{{ endpoint.port }}</td>
+          <td class="status {{ endpoint.status }}">{{ endpoint.status }}</td>
+          <td>{{ endpoint.baseline_tls_version or "Unknown" }} → {{ endpoint.current_tls_version or "Unknown" }}</td>
+          <td>{{ endpoint.baseline_pqc_status or "Unknown" }} → {{ endpoint.current_pqc_status or "Unknown" }}</td>
+          <td>{{ endpoint.baseline_legacy_protocols|join(", ") or "None" }} → {{ endpoint.current_legacy_protocols|join(", ") or "None" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>No homologous endpoints were present in both audits.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Classical to hybrid PQC migrations</h2>
+    <ul>{% for asset in diff.pqc_migrations %}<li>{{ asset }}</li>{% else %}<li>None</li>{% endfor %}</ul>
+  </section>
+
+  <section class="card">
+    <h2>Legacy TLS changes</h2>
+    {% if diff.tls_legacy_changes %}
+    <table>
+      <thead><tr><th>Asset</th><th>Baseline</th><th>Current</th></tr></thead>
+      <tbody>
+      {% for change in diff.tls_legacy_changes %}
+        <tr><td>{{ change.asset }}</td><td>{{ change.baseline|join(", ") or "None" }}</td><td>{{ change.current|join(", ") or "None" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>No legacy TLS changes.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>New findings</h2>
+    <ul>{% for finding in diff.new_findings %}<li>{{ finding }}</li>{% else %}<li>None</li>{% endfor %}</ul>
+    <h2>Resolved findings</h2>
+    <ul>{% for finding in diff.resolved_findings %}<li>{{ finding }}</li>{% else %}<li>None</li>{% endfor %}</ul>
+  </section>
+</main>
+</body>
+</html>
