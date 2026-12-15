@@ -13,6 +13,8 @@
     .muted { color: #536179; }
     table { border-collapse: collapse; width: 100%; }
     th, td { border-bottom: 1px solid #e4e9f1; padding: .65rem; text-align: left; vertical-align: top; }
+    .cbom-inventory { table-layout: fixed; font-size: 0.72rem; }
+    .cbom-inventory th, .cbom-inventory td { overflow-wrap: anywhere; }
     th { background: #f7f9fc; }
     .severity { font-weight: 700; }
     .CRITICAL { color: #991b1b; }
@@ -66,7 +68,7 @@
   <section class="card" aria-labelledby="cbom-inventory">
     <h2 id="cbom-inventory">CBOM Inventory</h2>
     {% if crypto_inventory %}
-    <table>
+    <table class="cbom-inventory">
       <thead><tr><th>Target</th><th>Port</th><th>TLS</th><th>Key exchange</th><th>Cipher</th><th>Certificate signature / key</th><th>Valid until / days</th><th>Hybrid PQC</th><th>Agility ready</th></tr></thead>
       <tbody>
       {% for item in crypto_inventory %}

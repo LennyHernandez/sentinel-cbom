@@ -108,6 +108,26 @@ paths. Network checks from inside Docker can only reach targets reachable from
 that container; configure scope explicitly before using `--check-http` or
 `--check-tls`.
 
+### Run the prebuilt image from GitHub Container Registry
+
+The GitHub Actions workflow publishes `latest` from `main`, both `vX.Y.Z` and
+`X.Y.Z` tags for version releases, and a `sha-*` tag. Pull the prebuilt image
+and run an audit without building locally:
+
+```powershell
+docker pull ghcr.io/lennyhernandez/sentinel-ai:latest
+New-Item -ItemType Directory -Force reports | Out-Null
+docker run --rm -v "${PWD}/reports:/app/reports" ghcr.io/lennyhernandez/sentinel-ai:latest audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html --output reports/audit.html
+```
+
+Add `--check-tls` or `--check-http` to opt in to the corresponding authorized
+network checks. Reports written under `/app/reports` persist in the mounted
+host directory.
+
+If the package is private, authenticate first with
+`docker login ghcr.io -u <github-user>` using a personal access token with
+`read:packages`.
+
 ## Optional checks and inputs
 
 ### TLS posture
