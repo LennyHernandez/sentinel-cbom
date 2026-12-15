@@ -54,6 +54,40 @@
     </table>
   </section>
 
+  <section class="card" aria-labelledby="crypto-posture-score">
+    <h2 id="crypto-posture-score">Crypto Posture Score (0–100)</h2>
+    {% if crypto_posture.assessed %}
+    <p><strong>{{ crypto_posture.score }}/100 · {{ crypto_posture.label }}</strong></p>
+    {% else %}
+    <p><strong>Not assessed</strong> — TLS scanning was not included in this audit.</p>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="cbom-inventory">
+    <h2 id="cbom-inventory">CBOM Inventory</h2>
+    {% if crypto_inventory %}
+    <table>
+      <thead><tr><th>Target</th><th>Port</th><th>TLS</th><th>Key exchange</th><th>Cipher</th><th>Certificate signature / key</th><th>Valid until / days</th><th>Hybrid PQC</th><th>Agility ready</th></tr></thead>
+      <tbody>
+      {% for item in crypto_inventory %}
+        <tr>
+          <td>{{ item.target }}</td><td>{{ item.port }}</td>
+          <td>{{ item.tls_version or "Unknown" }}</td>
+          <td>{{ item.key_exchange_group or "Not confirmed" }}</td>
+          <td>{{ item.cipher_suite or "Unknown" }}</td>
+          <td>{{ item.cert_signature_algorithm or "Unknown" }} / {{ item.cert_public_key_algorithm or "Unknown" }}</td>
+          <td>{{ item.cert_valid_until or "Unknown" }} / {{ item.cert_days_remaining if item.cert_days_remaining is not none else "Unknown" }}</td>
+          <td>{{ item.pqc_hybrid_status }}</td>
+          <td>{{ "Yes" if item.crypto_agility_ready else "No" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>No cryptographic inventory was collected.</p>
+    {% endif %}
+  </section>
+
   {% if tls_posture %}
   <section class="card" aria-labelledby="tls-posture">
     <h2 id="tls-posture">Postura Criptográfica y Preparación Post-Cuántica</h2>

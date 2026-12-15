@@ -36,6 +36,22 @@ def test_load_profile_resolves_allowlist_path():
     assert profile.enabled_modules == ("nmap",)
     assert profile.scope_allowlist_path.name == "scope_allowlist.json"
     assert profile.nmap.timeout_seconds == 30
+    assert profile.asset_criticality == "medium"
+    assert profile.data_retention_years == 1
+
+
+def test_audit_profile_validates_post_quantum_context_fields():
+    profile = AuditProfile(
+        name="critical",
+        asset_criticality="high",
+        data_retention_years=5,
+    )
+
+    assert profile.asset_criticality == "high"
+    assert profile.data_retention_years == 5
+
+    with pytest.raises(ValidationError):
+        AuditProfile(name="invalid-retention", data_retention_years=101)
 
 
 def test_sensitive_metadata_targets_are_rejected():

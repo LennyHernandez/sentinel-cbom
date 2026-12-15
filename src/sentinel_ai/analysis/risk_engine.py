@@ -1,12 +1,14 @@
 import re
+from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel_ai.analysis.evidence import EvidenceRecord, HostEvidence, PortEvidence
 from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_ai.scanners.tls import CryptoInventoryItem, TLSAnalysis
 from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
 
 
@@ -48,6 +50,12 @@ class RiskReport(BaseModel):
 
     target: str
     findings: tuple[RiskFinding, ...]
+    crypto_posture_score: int = Field(default=0, ge=0, le=100)
+    crypto_posture_label: Literal[
+        "Quantum-Ready", "Transitional", "HNDL-Exposed", "Critical-Legacy"
+    ] | None = None
+    crypto_posture_assessed: bool = False
+    crypto_inventory: tuple[CryptoInventoryItem, ...] = ()
 
 
 _NETWORK_CONTROLS = (
@@ -167,18 +175,42 @@ class RiskEngine:
         tls_analysis: TLSAnalysis | None = None,
         http_analysis: HTTPXAnalysis | None = None,
         zap_analysis: ZAPAnalysis | None = None,
+        *,
+        asset_criticality: Literal["high", "medium", "low"] = "medium",
+        data_retention_years: int = 1,
     ) -> RiskReport:
         findings: list[RiskFinding] = []
         for host in evidence.normalized_output.hosts:
             findings.extend(self._evaluate_host(host))
         if tls_analysis is not None:
-            findings.extend(self._evaluate_tls_analysis(tls_analysis))
+            findings.extend(
+                self._evaluate_tls_analysis(
+                    tls_analysis,
+                    elevate_pqc_severity=(
+                        asset_criticality == "high" or data_retention_years >= 5
+                    ),
+                )
+            )
         if http_analysis is not None:
             findings.extend(self._evaluate_http_analysis(http_analysis))
         if zap_analysis is not None:
             findings.extend(self._evaluate_zap_analysis(zap_analysis))
 
-        return RiskReport(target=evidence.target, findings=tuple(findings))
+        crypto_inventory = (
+            _crypto_inventory(tls_analysis) if tls_analysis is not None else ()
+        )
+        crypto_score, crypto_label = _crypto_posture(
+            tls_analysis,
+            crypto_inventory,
+        )
+        return RiskReport(
+            target=evidence.target,
+            findings=tuple(findings),
+            crypto_posture_score=crypto_score,
+            crypto_posture_label=crypto_label,
+            crypto_posture_assessed=tls_analysis is not None,
+            crypto_inventory=crypto_inventory,
+        )
 
     @staticmethod
     def _evaluate_http_analysis(analysis: HTTPXAnalysis) -> list[RiskFinding]:
@@ -281,7 +313,11 @@ class RiskEngine:
         return [_zap_finding(analysis.target, alert) for alert in analysis.alerts]
 
     @staticmethod
-    def _evaluate_tls_analysis(analysis: TLSAnalysis) -> list[RiskFinding]:
+    def _evaluate_tls_analysis(
+        analysis: TLSAnalysis,
+        *,
+        elevate_pqc_severity: bool = False,
+    ) -> list[RiskFinding]:
         findings: list[RiskFinding] = []
         legacy_versions = {"TLSv1", "TLSv1.0", "TLSv1.1"}
         observed_legacy_versions = set(analysis.legacy_protocols_supported)
@@ -363,13 +399,22 @@ class RiskEngine:
                 "client_unavailable",
                 "not_tested",
             }
+            severity = Severity.INFO if not_assessed else Severity.LOW
+            score = 0 if not_assessed else 20
+            if (
+                elevate_pqc_severity
+                and tls_service_confirmed
+                and analysis.post_quantum_status == "not_confirmed"
+            ):
+                severity = Severity.HIGH
+                score = 80
             findings.append(
                 _tls_finding(
                     analysis,
                     rule_id="tls_pq_group_unconfirmed",
                     title="Hybrid post-quantum TLS group not confirmed",
-                    severity=Severity.INFO if not_assessed else Severity.LOW,
-                    score=0 if not_assessed else 20,
+                    severity=severity,
+                    score=score,
                     description=(
                         "The local OpenSSL client cannot test X25519MLKEM768; this says "
                         "nothing about the server's support."
@@ -547,6 +592,77 @@ def _tls_finding(
         observed_version=observed_version or analysis.tls_version,
         controls=_CRYPTOGRAPHY_CONTROLS,
     )
+
+
+def _crypto_inventory(analysis: TLSAnalysis) -> tuple[CryptoInventoryItem, ...]:
+    if analysis.crypto_inventory:
+        return analysis.crypto_inventory
+    status = (
+        "confirmed"
+        if analysis.post_quantum_status == "negotiated"
+        else "client_unavailable"
+        if analysis.post_quantum_status == "client_unavailable"
+        else "not_confirmed"
+    )
+    days_remaining: int | None = None
+    if analysis.certificate_expires_at is not None:
+        try:
+            expires_at = datetime.fromisoformat(analysis.certificate_expires_at)
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=UTC)
+            days_remaining = (expires_at - datetime.now(UTC)).days
+        except (OverflowError, ValueError):
+            days_remaining = None
+    return (
+        CryptoInventoryItem(
+            target=analysis.target,
+            port=analysis.port,
+            tls_version=analysis.tls_version,
+            key_exchange_group=(
+                analysis.post_quantum_group if status == "confirmed" else None
+            ),
+            cipher_suite=analysis.cipher_suite,
+            cert_signature_algorithm=analysis.cert_signature_algorithm,
+            cert_public_key_algorithm=analysis.cert_public_key_algorithm,
+            cert_valid_until=analysis.certificate_expires_at,
+            cert_days_remaining=days_remaining,
+            pqc_hybrid_status=status,
+            crypto_agility_ready=(
+                days_remaining is not None and 0 <= days_remaining <= 90
+            ),
+        ),
+    )
+
+
+def _crypto_posture(
+    analysis: TLSAnalysis | None,
+    inventory: tuple[CryptoInventoryItem, ...],
+) -> tuple[int, str | None]:
+    if analysis is None:
+        return 0, None
+    inventory_item = inventory[0]
+    score = 0
+    if analysis.tls_version == "TLSv1.3":
+        score += 60 if inventory_item.pqc_hybrid_status == "confirmed" else 35
+
+    days_remaining = inventory_item.cert_days_remaining
+    if days_remaining is None:
+        score += 10
+    elif 0 <= days_remaining <= 90:
+        score += 40
+    elif days_remaining <= 398:
+        score += 20
+    score = min(100, max(0, score))
+
+    if score >= 80:
+        label = "Quantum-Ready"
+    elif score >= 55:
+        label = "Transitional"
+    elif score >= 25:
+        label = "HNDL-Exposed"
+    else:
+        label = "Critical-Legacy"
+    return score, label
 
 
 def _web_finding(

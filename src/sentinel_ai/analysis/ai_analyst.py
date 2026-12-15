@@ -43,6 +43,26 @@ class AIAnalyst:
 
     @staticmethod
     def _analyze_finding(finding: RiskFinding) -> FindingAnalysis:
+        if (
+            finding.rule_id == "tls_pq_group_unconfirmed"
+            and finding.severity.value == "HIGH"
+        ):
+            return FindingAnalysis(
+                business_impact=(
+                    "This exposed, high-priority asset lacks confirmed hybrid "
+                    "post-quantum key exchange. Long-retention data may face "
+                    "Harvest Now, Decrypt Later exposure; this is a migration "
+                    "priority, not proof of a current compromise."
+                ),
+                remediation_steps=(
+                    "Prioritize a TLS 1.3 deployment that supports X25519MLKEM768.",
+                    "Verify hybrid negotiation with a supported client and track the migration against the asset's data-retention requirements.",
+                ),
+                verification_command=(
+                    "MANUAL CHECK: Re-run the authorized TLS assessment and confirm "
+                    "X25519MLKEM768 is negotiated for the endpoint."
+                ),
+            )
         templates = {
             "ftp_cleartext_risk": FindingAnalysis(
                 business_impact=(

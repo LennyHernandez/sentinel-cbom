@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from typing import Annotated, Literal
@@ -5,6 +6,11 @@ from typing import Annotated, Literal
 import typer
 
 from sentinel_ai.analysis.ai_analyst import AIAnalyst
+from sentinel_ai.analysis.diff import (
+    compare_audits,
+    render_diff_html,
+    render_diff_text,
+)
 from sentinel_ai.analysis.risk_engine import RiskEngine
 from sentinel_ai.core.config import load_profile
 from sentinel_ai.core.execution import ScanResult
@@ -80,6 +86,13 @@ def audit(
         Path | None,
         typer.Option(help="Output file path. Defaults to reports/<target>.<format>."),
     ] = None,
+    json_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--json-out",
+            help="Write the deterministic structured audit verdict as JSON.",
+        ),
+    ] = None,
 ) -> None:
     try:
         audit_profile = load_profile(profile)
@@ -137,6 +150,8 @@ def audit(
             tls_analysis,
             http_analysis,
             zap_analysis,
+            asset_criticality=audit_profile.asset_criticality,
+            data_retention_years=audit_profile.data_retention_years,
         )
         analysis = AIAnalyst().analyze(
             risk_report.model_dump_json(),
@@ -150,6 +165,29 @@ def audit(
             http_analysis,
             zap_analysis,
         )
+        if json_out is not None:
+            _write_json(
+                {
+                    **risk_report.model_dump(mode="json"),
+                    "evidence_sha256": evidence.raw_xml_sha256,
+                    "evidence_hashes": {
+                        "nmap_xml": evidence.raw_xml_sha256,
+                        **(
+                            {"zap_report": zap_analysis.raw_report_sha256}
+                            if zap_analysis is not None
+                            else {}
+                        ),
+                    },
+                    "legacy_tls_protocols": (
+                        list(tls_analysis.legacy_protocols_supported)
+                        if tls_analysis is not None
+                        else []
+                    ),
+                    "asset_criticality": audit_profile.asset_criticality,
+                    "data_retention_years": audit_profile.data_retention_years,
+                },
+                json_out,
+            )
 
         output_path = output or _default_output_path(authorized_target, report_format)
         if report_format == "pdf":
@@ -165,9 +203,56 @@ def audit(
             written_path = _write_html(html_content, output_path)
 
         typer.echo(f"Report generated: {written_path}")
+        if json_out is not None:
+            typer.echo(f"JSON verdict generated: {json_out}")
     except (OSError, PermissionError, ValueError, TypeError) as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
+
+
+@app.command()
+def diff(
+    baseline_json: Annotated[
+        Path,
+        typer.Argument(help="Baseline audit verdict JSON."),
+    ],
+    current_json: Annotated[
+        Path,
+        typer.Argument(help="Current audit verdict JSON."),
+    ],
+    report_format: Annotated[
+        Literal["text", "html"],
+        typer.Option("--format", help="Diff output format."),
+    ] = "text",
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Write HTML diff to this path."),
+    ] = None,
+) -> None:
+    try:
+        baseline = _read_json(baseline_json)
+        current = _read_json(current_json)
+        audit_diff = compare_audits(baseline, current)
+        if report_format == "html":
+            output_path = output or Path("reports/audit-diff.html")
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(render_diff_html(audit_diff), encoding="utf-8")
+            typer.echo(f"Diff report generated: {output_path}")
+        else:
+            typer.echo(render_diff_text(audit_diff))
+    except (OSError, PermissionError, ValueError, TypeError) as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+
+
+def _read_json(path: Path) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON audit verdict at {path}") from exc
+    if not isinstance(payload, dict):
+        raise TypeError(f"Audit verdict at {path} must be a JSON object")
+    return payload
 
 
 def _default_output_path(target: str, report_format: str) -> Path:
@@ -181,6 +266,18 @@ def _write_html(html_content: str, output_path: Path) -> Path:
         output_path.write_text(html_content, encoding="utf-8")
     except OSError as exc:
         raise OSError(f"Could not write HTML report to {output_path}") from exc
+    return output_path
+
+
+def _write_json(payload: dict[str, object], output_path: Path) -> Path:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        output_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        raise OSError(f"Could not write JSON verdict to {output_path}") from exc
     return output_path
 
 

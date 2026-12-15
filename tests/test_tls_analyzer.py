@@ -123,6 +123,15 @@ def test_tls_analyzer_runs_bounded_probes_after_scope_authorization(
     assert analysis.weak_cipher_suite == "NULL-MD5"
     assert analysis.post_quantum_group == "X25519MLKEM768"
     assert analysis.post_quantum_status == "negotiated"
+    assert len(analysis.crypto_inventory) == 1
+    inventory_item = analysis.crypto_inventory[0]
+    assert inventory_item.target == "127.0.0.1"
+    assert inventory_item.port == 443
+    assert inventory_item.tls_version == "TLSv1.3"
+    assert inventory_item.key_exchange_group == "X25519MLKEM768"
+    assert inventory_item.pqc_hybrid_status == "confirmed"
+    assert inventory_item.cert_signature_algorithm is None
+    assert inventory_item.crypto_agility_ready is False
     assert probes == ["baseline", "TLSv1", "TLSv1.1", "weak-cipher"]
     assert len(probes) <= 5
     assert len(pq_commands) == 1

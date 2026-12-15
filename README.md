@@ -50,6 +50,28 @@ flowchart TD
   27001 / OWASP mappings. Executive analysis is offline and reports are
   available in HTML, with optional PDF export.
 
+## Post-Quantum Readiness, CBOM & Historical Diff (`v1.1.0`)
+
+`sentinel-ai` generates a lightweight **Cryptographic Bill of Materials
+(CBOM)** and a deterministic **Crypto Posture Score (0–100)** evaluating
+exposure to *Harvest Now, Decrypt Later* (HNDL) attacks and certificate
+crypto-agility, weighted by `asset_criticality` and `data_retention_years` in
+the audit profile.
+
+```bash
+# Export structured JSON assessment alongside the HTML/PDF report
+sentinel-ai audit \
+  --target scanme.nmap.org \
+  --profile examples/perfil_rapido.yaml \
+  --nmap-xml examples/sample_nmap.xml \
+  --check-tls \
+  --format html --output reports/audit.html \
+  --json-out reports/baseline.json
+
+# Compare two assessments to track PQC migration progress
+sentinel-ai diff reports/baseline.json reports/current.json
+```
+
 ## Quick start
 
 ### Local Python install

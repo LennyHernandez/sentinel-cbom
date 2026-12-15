@@ -1,4 +1,7 @@
 name: perfil_rapido
+# Criticality and retention inform post-quantum migration prioritization.
+asset_criticality: medium
+data_retention_years: 1
 scope_allowlist_path: ../scope_allowlist.json
 execution_order:
   - nmap

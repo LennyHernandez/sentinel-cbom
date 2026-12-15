@@ -1,4 +1,5 @@
 import ipaddress
+import re
 import selectors
 import shutil
 import socket
@@ -9,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel_ai.core.execution import (
     BaseScanner,
@@ -53,6 +54,22 @@ _PostQuantumStatus = Literal[
 ]
 
 
+class CryptoInventoryItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    target: str
+    port: int = Field(ge=1, le=65535)
+    tls_version: str | None
+    key_exchange_group: str | None
+    cipher_suite: str | None
+    cert_signature_algorithm: str | None
+    cert_public_key_algorithm: str | None
+    cert_valid_until: str | None
+    cert_days_remaining: int | None
+    pqc_hybrid_status: Literal["confirmed", "not_confirmed", "client_unavailable"]
+    crypto_agility_ready: bool
+
+
 class TLSAnalysis(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -68,10 +85,13 @@ class TLSAnalysis(BaseModel):
     certificate_subject: str | None
     certificate_issuer: str | None
     certificate_expires_at: str | None
+    cert_signature_algorithm: str | None = None
+    cert_public_key_algorithm: str | None = None
     legacy_protocols_supported: tuple[str, ...] = ()
     weak_cipher_suite: str | None = None
     post_quantum_group: str
     post_quantum_status: _PostQuantumStatus
+    crypto_inventory: tuple[CryptoInventoryItem, ...] = ()
     probe_notes: tuple[str, ...] = ()
     detail: str | None = None
 
@@ -81,6 +101,7 @@ class _HandshakeObservation:
     tls_version: str
     cipher_suite: str | None
     certificate: dict[str, object]
+    certificate_der: bytes | None = None
 
 
 class TLSAnalyzer(BaseScanner):
@@ -162,6 +183,13 @@ class TLSAnalyzer(BaseScanner):
                 "weak_cipher_suite": weak_cipher_suite,
                 "post_quantum_group": _POST_QUANTUM_GROUP,
                 "post_quantum_status": post_quantum_status,
+                "crypto_inventory": (
+                    _crypto_inventory_item(
+                        baseline,
+                        post_quantum_status,
+                        tuple(notes),
+                    ),
+                ),
                 "probe_notes": tuple(notes),
             }
         )
@@ -232,6 +260,9 @@ class TLSAnalyzer(BaseScanner):
             )
 
         certificate = observation.certificate
+        signature_algorithm, public_key_algorithm = _certificate_algorithms(
+            observation.certificate_der
+        )
         return TLSAnalysis(
             target=target,
             resolved_ip=resolved_ip,
@@ -248,6 +279,8 @@ class TLSAnalyzer(BaseScanner):
                 certificate.get("issuer", ())
             ),
             certificate_expires_at=_certificate_expiry(certificate),
+            cert_signature_algorithm=signature_algorithm,
+            cert_public_key_algorithm=public_key_algorithm,
             post_quantum_group=_POST_QUANTUM_GROUP,
             post_quantum_status="not_tested",
         )
@@ -487,6 +520,11 @@ def _perform_handshake(
                 if probe_name == "baseline"
                 else {}
             ),
+            certificate_der=(
+                tls_socket.getpeercert(binary_form=True)
+                if probe_name == "baseline"
+                else None
+            ),
         )
 
 
@@ -579,8 +617,158 @@ def _certificate_expiry(certificate: dict[str, object]) -> str | None:
     not_after = certificate.get("notAfter")
     if not isinstance(not_after, str):
         return None
-    expiration = datetime.fromtimestamp(
-        ssl.cert_time_to_seconds(not_after),
-        tz=UTC,
-    )
+    try:
+        expiration = datetime.fromtimestamp(
+            ssl.cert_time_to_seconds(not_after),
+            tz=UTC,
+        )
+    except (OverflowError, OSError, ValueError):
+        return None
     return expiration.isoformat()
+
+
+def _crypto_inventory_item(
+    analysis: TLSAnalysis,
+    post_quantum_status: _PostQuantumStatus,
+    probe_notes: tuple[str, ...] = (),
+) -> CryptoInventoryItem:
+    valid_until = analysis.certificate_expires_at
+    days_remaining: int | None = None
+    if valid_until is not None:
+        try:
+            expiration = datetime.fromisoformat(valid_until)
+            if expiration.tzinfo is None:
+                expiration = expiration.replace(tzinfo=UTC)
+            days_remaining = (expiration - datetime.now(UTC)).days
+        except (OverflowError, TypeError, ValueError):
+            valid_until = None
+
+    pqc_status = (
+        "confirmed"
+        if post_quantum_status == "negotiated"
+        else "client_unavailable"
+        if post_quantum_status == "client_unavailable"
+        else "not_confirmed"
+    )
+    key_exchange_group = (
+        _POST_QUANTUM_GROUP
+        if pqc_status == "confirmed"
+        else _observed_key_exchange_group(probe_notes)
+    )
+    return CryptoInventoryItem(
+        target=analysis.target,
+        port=analysis.port,
+        tls_version=analysis.tls_version,
+        key_exchange_group=key_exchange_group,
+        cipher_suite=analysis.cipher_suite,
+        cert_signature_algorithm=analysis.cert_signature_algorithm,
+        cert_public_key_algorithm=analysis.cert_public_key_algorithm,
+        cert_valid_until=valid_until,
+        cert_days_remaining=days_remaining,
+        pqc_hybrid_status=pqc_status,
+        crypto_agility_ready=(
+            days_remaining is not None and 0 <= days_remaining <= 90
+        ),
+    )
+
+
+def _observed_key_exchange_group(probe_notes: tuple[str, ...]) -> str | None:
+    for note in probe_notes:
+        match = re.search(
+            r"negotiated tls1\.3 group:\s*([A-Za-z0-9_-]+)",
+            note,
+            re.IGNORECASE,
+        )
+        if match is not None:
+            return match.group(1)
+    return None
+
+
+def _certificate_algorithms(
+    certificate_der: bytes | None,
+) -> tuple[str | None, str | None]:
+    if not certificate_der:
+        return None, None
+    try:
+        certificate_fields, _ = _der_children(certificate_der)
+        if len(certificate_fields) < 2:
+            return None, None
+        tbs_fields, _ = _der_children(certificate_fields[0])
+        offset = 1 if tbs_fields and tbs_fields[0][0] == 0xA0 else 0
+        public_key_info = tbs_fields[offset + 5]
+        public_key_fields, _ = _der_children(public_key_info)
+        algorithm_fields, _ = _der_children(public_key_fields[0])
+        signature_fields, _ = _der_children(certificate_fields[1])
+        signature_oid = _der_oid(signature_fields[0])
+        public_key_oid = _der_oid(algorithm_fields[0])
+    except (IndexError, TypeError, ValueError):
+        return None, None
+    return _OID_NAMES.get(signature_oid, signature_oid), _OID_NAMES.get(
+        public_key_oid, public_key_oid
+    )
+
+
+_OID_NAMES = {
+    "1.2.840.113549.1.1.11": "sha256WithRSAEncryption",
+    "1.2.840.113549.1.1.12": "sha384WithRSAEncryption",
+    "1.2.840.113549.1.1.13": "sha512WithRSAEncryption",
+    "1.2.840.113549.1.1.1": "rsaEncryption",
+    "1.2.840.10045.4.3.2": "ecdsa-with-SHA256",
+    "1.2.840.10045.4.3.3": "ecdsa-with-SHA384",
+    "1.2.840.10045.4.3.4": "ecdsa-with-SHA512",
+    "1.2.840.10045.2.1": "id-ecPublicKey",
+    "1.3.101.112": "Ed25519",
+    "1.3.101.113": "Ed448",
+}
+
+
+def _der_children(data: bytes) -> tuple[list[bytes], int]:
+    if not data or data[0] != 0x30:
+        raise ValueError("Expected DER sequence")
+    length, content_offset = _der_length(data, 1)
+    content_end = content_offset + length
+    if content_end > len(data):
+        raise ValueError("Truncated DER sequence")
+    children: list[bytes] = []
+    offset = content_offset
+    while offset < content_end:
+        item_start = offset
+        _, value_offset = _der_length(data, offset + 1)
+        item_length, _ = _der_length(data, offset + 1)
+        offset = value_offset + item_length
+        if offset > content_end:
+            raise ValueError("Truncated DER value")
+        children.append(data[item_start:offset])
+    return children, content_end
+
+
+def _der_length(data: bytes, offset: int) -> tuple[int, int]:
+    if offset >= len(data):
+        raise ValueError("Truncated DER length")
+    first = data[offset]
+    if first < 0x80:
+        return first, offset + 1
+    count = first & 0x7F
+    if count == 0 or count > 4 or offset + count >= len(data):
+        raise ValueError("Invalid DER length")
+    length = int.from_bytes(data[offset + 1 : offset + count + 1], "big")
+    return length, offset + count + 1
+
+
+def _der_oid(der_value: bytes) -> str:
+    if not der_value or der_value[0] != 0x06:
+        raise ValueError("Expected DER object identifier")
+    length, value_offset = _der_length(der_value, 1)
+    content = der_value[value_offset : value_offset + length]
+    if len(content) != length or not content:
+        raise ValueError("Truncated DER object identifier")
+    values = [content[0] // 40, content[0] % 40]
+    value = 0
+    for byte in content[1:]:
+        value = (value << 7) | (byte & 0x7F)
+        if byte & 0x80 == 0:
+            values.append(value)
+            value = 0
+    if content[-1] & 0x80:
+        raise ValueError("Truncated DER object identifier")
+    return ".".join(str(part) for part in values)

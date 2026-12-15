@@ -136,6 +136,12 @@ def render_html(
         },
         findings=findings,
         evidence_sha256=evidence_sha256,
+        crypto_posture={
+            "score": risk_report.crypto_posture_score,
+            "label": risk_report.crypto_posture_label,
+            "assessed": risk_report.crypto_posture_assessed,
+        },
+        crypto_inventory=risk_report.crypto_inventory,
         tls_posture=tls_posture,
         http_analysis=http_analysis,
         zap_analysis=zap_analysis,

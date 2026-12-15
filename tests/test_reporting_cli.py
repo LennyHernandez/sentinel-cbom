@@ -44,6 +44,8 @@ def test_cli_generates_html_report_with_evidence_hash(tmp_path):
     xml_hash = hashlib.sha256(_SAMPLE_XML.read_bytes()).hexdigest()
     assert "Executive summary" in html
     assert "Severity summary" in html
+    assert "Crypto Posture Score (0–100)" in html
+    assert "CBOM Inventory" in html
     assert "Open network service observed" in html
     assert "ISO/IEC 27001:2022" in html
     assert xml_hash in html
@@ -222,3 +224,94 @@ def test_cli_ingests_zap_report_and_renders_passive_alerts(tmp_path):
     assert "Cookie evidence redacted." in html
     assert "private-value" not in html
     assert "token=private" not in html
+
+
+def test_cli_exports_verdict_and_diff_reports_classical_to_hybrid_migration(
+    tmp_path,
+    monkeypatch,
+):
+    class FakeTLSAnalyzer:
+        pq_status = "not_confirmed"
+
+        def __init__(self, scope_manager):
+            self.scope_manager = scope_manager
+
+        def run(self, target, *, timeout_seconds):
+            analysis = TLSAnalysis(
+                target=target,
+                resolved_ip=target,
+                port=443,
+                status="established",
+                tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_128_GCM_SHA256",
+                certificate_valid=True,
+                certificate_expired=False,
+                certificate_subject="commonName=localhost",
+                certificate_issuer="organizationName=Test CA",
+                certificate_expires_at="2030-12-31T23:59:59+00:00",
+                post_quantum_group="X25519MLKEM768",
+                post_quantum_status=self.pq_status,
+            )
+            return ScanResult(
+                scanner_name="tls",
+                target=target,
+                raw_output=analysis.model_dump_json(),
+                exit_code=0,
+            )
+
+    monkeypatch.setattr(cli, "TLSAnalyzer", FakeTLSAnalyzer)
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    baseline_html = tmp_path / "baseline.html"
+    current_html = tmp_path / "current.html"
+
+    baseline_args = _audit_args(baseline_html)
+    baseline_args.insert(baseline_args.index("--format"), "--check-tls")
+    baseline_args.extend(["--json-out", str(baseline_path)])
+    baseline_result = _RUNNER.invoke(cli.app, baseline_args)
+    assert baseline_result.exit_code == 0, baseline_result.output
+
+    FakeTLSAnalyzer.pq_status = "negotiated"
+    current_args = _audit_args(current_html)
+    current_args.insert(current_args.index("--format"), "--check-tls")
+    current_args.extend(["--json-out", str(current_path)])
+    current_result = _RUNNER.invoke(cli.app, current_args)
+    assert current_result.exit_code == 0, current_result.output
+
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    current = json.loads(current_path.read_text(encoding="utf-8"))
+    assert baseline["evidence_sha256"] == current["evidence_sha256"]
+    assert baseline["crypto_inventory"][0]["pqc_hybrid_status"] == "not_confirmed"
+    assert current["crypto_inventory"][0]["pqc_hybrid_status"] == "confirmed"
+
+    diff_result = _RUNNER.invoke(
+        cli.app,
+        ["diff", str(baseline_path), str(current_path)],
+    )
+    assert diff_result.exit_code == 0, diff_result.output
+    expected_delta = current["crypto_posture_score"] - baseline["crypto_posture_score"]
+    assert expected_delta > 0
+    assert (
+        f"Crypto Posture Score: {baseline['crypto_posture_score']} -> "
+        f"{current['crypto_posture_score']} (delta +{expected_delta})"
+        in diff_result.output
+    )
+    assert "127.0.0.1:443" in diff_result.output
+
+    diff_html_path = tmp_path / "diff.html"
+    html_result = _RUNNER.invoke(
+        cli.app,
+        [
+            "diff",
+            str(baseline_path),
+            str(current_path),
+            "--format",
+            "html",
+            "--output",
+            str(diff_html_path),
+        ],
+    )
+    assert html_result.exit_code == 0, html_result.output
+    assert "Classical to hybrid PQC migrations" in diff_html_path.read_text(
+        encoding="utf-8"
+    )

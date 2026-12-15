@@ -18,6 +18,8 @@ class AuditProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
+    asset_criticality: Literal["high", "medium", "low"] = "medium"
+    data_retention_years: int = Field(default=1, ge=0, le=100)
     scope_allowlist_path: Path = Path("scope_allowlist.json")
     execution_order: tuple[ScannerModule, ...] = ("nmap", "httpx", "tls", "zap")
     nmap: ScannerSettings = Field(default_factory=ScannerSettings)

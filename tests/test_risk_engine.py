@@ -1,3 +1,6 @@
+from datetime import UTC, datetime, timedelta
+
+from sentinel_ai.analysis.ai_analyst import AIAnalyst
 from sentinel_ai.analysis.evidence import (
     EvidenceRecord,
     HostEvidence,
@@ -192,3 +195,77 @@ def test_tls_risk_engine_does_not_report_pq_readiness_without_tls_service():
     )
 
     assert report.findings == ()
+
+
+def test_crypto_posture_score_rewards_hybrid_tls_and_short_certificate_lifetime():
+    expires_at = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+    report = RiskEngine().evaluate(
+        _evidence(),
+        _tls_analysis(
+            certificate_expires_at=expires_at,
+            post_quantum_status="negotiated",
+        ),
+    )
+
+    assert report.crypto_posture_score == 100
+    assert report.crypto_posture_label == "Quantum-Ready"
+    assert report.crypto_inventory[0].pqc_hybrid_status == "confirmed"
+    assert report.crypto_inventory[0].crypto_agility_ready is True
+
+
+def test_crypto_posture_distinguishes_classical_tls13_and_legacy_tls():
+    expires_at = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+    engine = RiskEngine()
+
+    classical = engine.evaluate(
+        _evidence(),
+        _tls_analysis(certificate_expires_at=expires_at),
+    )
+    legacy = engine.evaluate(
+        _evidence(),
+        _tls_analysis(
+            tls_version="TLSv1.2",
+            certificate_expires_at=expires_at,
+        ),
+    )
+
+    assert classical.crypto_posture_score == 75
+    assert classical.crypto_posture_label == "Transitional"
+    assert legacy.crypto_posture_score == 40
+    assert legacy.crypto_posture_label == "HNDL-Exposed"
+
+
+def test_high_criticality_or_long_retention_escalates_unconfirmed_hybrid_only():
+    analysis = _tls_analysis(post_quantum_status="not_confirmed")
+    engine = RiskEngine()
+    criticality_report = engine.evaluate(
+        _evidence(), analysis, asset_criticality="high"
+    )
+    retention_report = engine.evaluate(
+        _evidence(), analysis, data_retention_years=5
+    )
+    low_context_report = engine.evaluate(
+        _evidence(), analysis, asset_criticality="low"
+    )
+    unavailable_report = engine.evaluate(
+        _evidence(),
+        _tls_analysis(post_quantum_status="client_unavailable"),
+        asset_criticality="high",
+    )
+
+    def pq_severity(report):
+        return next(
+            finding.severity
+            for finding in report.findings
+            if finding.rule_id == "tls_pq_group_unconfirmed"
+        )
+
+    assert pq_severity(criticality_report) == Severity.HIGH
+    assert pq_severity(retention_report) == Severity.HIGH
+    assert pq_severity(low_context_report) == Severity.LOW
+    assert pq_severity(unavailable_report) == Severity.INFO
+    ai_analysis = AIAnalyst().analyze(
+        criticality_report.model_dump_json(),
+        "0" * 64,
+    )
+    assert "Harvest Now, Decrypt Later" in ai_analysis.findings[0].business_impact
