@@ -72,6 +72,14 @@ sentinel-ai audit \
 sentinel-ai diff reports/baseline.json reports/current.json
 ```
 
+Audit verdicts retain finding provenance (`evidence_source`,
+`verification_status`, and `source_sha256`). Nmap, ZAP, TLS, or HTTPX evidence
+that does not match the audited target or its authorized resolved addresses is
+excluded and listed as `discarded_evidence`. The score's `score_breakdown`
+records its deterministic point changes; accepted TLS 1.0/1.1 deduct 20 points
+and cap the label at `Transitional-Legacy`, while a confirmed weak cipher
+deducts 15. `sentinel-ai diff` warns when comparing different audit targets.
+
 ## Quick start
 
 ### Local Python install

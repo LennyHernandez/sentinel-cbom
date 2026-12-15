@@ -235,6 +235,57 @@ def test_crypto_posture_distinguishes_classical_tls13_and_legacy_tls():
     assert legacy.crypto_posture_label == "HNDL-Exposed"
 
 
+def test_crypto_posture_penalizes_legacy_tls_and_weak_ciphers_deterministically():
+    analysis = _tls_analysis(
+        certificate_expires_at=(datetime.now(UTC) + timedelta(days=30)).isoformat(),
+        legacy_protocols_supported=("TLSv1", "TLSv1.1"),
+        weak_cipher_suite="TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+        post_quantum_status="negotiated",
+    )
+    engine = RiskEngine()
+
+    report = engine.evaluate(_evidence(), analysis)
+    repeated = engine.evaluate(_evidence(), analysis)
+
+    assert report.crypto_posture_score == 65
+    assert report.crypto_posture_label == "Transitional-Legacy"
+    assert report.score_breakdown == repeated.score_breakdown
+    assert sum(item.points_applied for item in report.score_breakdown) == 65
+    assert {
+        item.rule: item.points_applied for item in report.score_breakdown
+    } == {
+        "tls_hndl_resistance": 60,
+        "certificate_crypto_agility": 40,
+        "legacy_tls_versions": -20,
+        "weak_cipher": -15,
+    }
+    assert {
+        finding.rule_id: finding for finding in report.findings
+    }["tls_legacy_protocol"].evidence_source == "tls_probe"
+    assert all(
+        len(finding.source_sha256) == 64
+        and finding.verification_status in {"confirmed", "inferred"}
+        for finding in report.findings
+    )
+
+
+def test_crypto_posture_does_not_confirm_a_different_hybrid_group():
+    report = RiskEngine().evaluate(
+        _evidence(),
+        _tls_analysis(
+            post_quantum_status="negotiated",
+            post_quantum_group="X25519",
+        ),
+    )
+
+    assert report.crypto_inventory[0].pqc_hybrid_status == "not_confirmed"
+    assert any(
+        finding.rule_id == "tls_pq_group_unconfirmed"
+        for finding in report.findings
+    )
+    assert report.crypto_posture_label != "Quantum-Ready"
+
+
 def test_high_criticality_or_long_retention_escalates_unconfirmed_hybrid_only():
     analysis = _tls_analysis(post_quantum_status="not_confirmed")
     engine = RiskEngine()

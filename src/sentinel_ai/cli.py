@@ -97,7 +97,8 @@ def audit(
     try:
         audit_profile = load_profile(profile)
         orchestrator = Orchestrator(audit_profile)
-        authorized_target = orchestrator.scope_manager.authorize_target(target)
+        audit_plan = orchestrator.build_plan(target)
+        authorized_target = audit_plan.authorized_target
         try:
             with nmap_xml.open("r", encoding="utf-8", newline="") as xml_file:
                 raw_xml = xml_file.read()
@@ -145,13 +146,22 @@ def audit(
             )
             zap_analysis = ZAPAnalysis.model_validate_json(zap_result.raw_output)
 
-        risk_report = RiskEngine().evaluate(
+        validated_evidence = orchestrator.validate_evidence(
+            authorized_target,
+            audit_plan.resolved_addresses,
             evidence,
-            tls_analysis,
-            http_analysis,
-            zap_analysis,
+            tls_analysis=tls_analysis,
+            http_analysis=http_analysis,
+            zap_analysis=zap_analysis,
+        )
+        risk_report = RiskEngine().evaluate(
+            validated_evidence.evidence,
+            validated_evidence.tls_analysis,
+            validated_evidence.http_analysis,
+            validated_evidence.zap_analysis,
             asset_criticality=audit_profile.asset_criticality,
             data_retention_years=audit_profile.data_retention_years,
+            discarded_evidence=validated_evidence.discarded_evidence,
         )
         analysis = AIAnalyst().analyze(
             risk_report.model_dump_json(),
@@ -161,9 +171,9 @@ def audit(
             risk_report,
             analysis,
             evidence.raw_xml_sha256,
-            tls_analysis,
-            http_analysis,
-            zap_analysis,
+            validated_evidence.tls_analysis,
+            validated_evidence.http_analysis,
+            validated_evidence.zap_analysis,
         )
         if json_out is not None:
             _write_json(
@@ -234,6 +244,12 @@ def diff(
         current = _read_json(current_json)
         audit_diff = compare_audits(baseline, current)
         if report_format == "html":
+            if audit_diff.warning:
+                typer.secho(
+                    audit_diff.warning,
+                    fg=typer.colors.YELLOW,
+                    err=True,
+                )
             output_path = output or Path("reports/audit-diff.html")
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_text(render_diff_html(audit_diff), encoding="utf-8")

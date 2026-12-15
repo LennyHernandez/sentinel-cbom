@@ -8,8 +8,12 @@ from pydantic import ValidationError
 
 from sentinel_ai.analysis.evidence import EvidenceCollector
 from sentinel_ai.core.config import AuditProfile, ScannerSettings, load_profile
+from sentinel_ai.core.evidence_validator import EvidenceValidator
 from sentinel_ai.core.execution import ScanResult, resolve_and_authorize_target
 from sentinel_ai.core.orchestrator import Orchestrator
+from sentinel_ai.scanners.httpx import HTTPXAnalysis
+from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
 from sentinel_ai.scope.authorization import ScopeManager
 from sentinel_ai.scope.target_validator import normalize_target
 
@@ -132,3 +136,117 @@ def test_evidence_collector_hashes_and_normalizes_nmap_xml():
     assert evidence.raw_xml_sha256 == hashlib.sha256(raw_xml.encode()).hexdigest()
     assert evidence.normalized_output.hosts[0].ports[0].service.name == "http"
     assert '"raw_xml_sha256"' in evidence.to_json()
+
+
+def test_evidence_validator_discards_unmatched_nmap_and_zap_assets():
+    raw_xml = (
+        "<nmaprun>"
+        '<host><status state="up"/><address addr="127.0.0.1" addrtype="ipv4"/>'
+        '<hostnames><hostname name="localhost"/></hostnames>'
+        '<ports><port protocol="tcp" portid="8080"><state state="open"/>'
+        "</port></ports></host>"
+        '<host><status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/>'
+        '<hostnames><hostname name="audit.example"/></hostnames>'
+        '<ports><port protocol="tcp" portid="443"><state state="open"/>'
+        "</port></ports></host></nmaprun>"
+    )
+    evidence = EvidenceCollector().collect(
+        ScanResult(
+            scanner_name="nmap",
+            target="audit.example",
+            raw_output=raw_xml,
+            exit_code=0,
+        )
+    )
+    zap_analysis = ZAPAnalysis(
+        target="audit.example",
+        source_format="json",
+        raw_report_sha256="a" * 64,
+        alerts=(
+            ZAPAlert(
+                name="Unmatched localhost alert",
+                severity="HIGH",
+                description="Unmatched.",
+                url="http://localhost/",
+            ),
+            ZAPAlert(
+                name="Target alert",
+                severity="LOW",
+                description="Matched.",
+                url="https://audit.example/",
+            ),
+        ),
+    )
+
+    validated = EvidenceValidator(
+        "audit.example",
+        ("192.0.2.10",),
+    ).validate(evidence, zap_analysis=zap_analysis)
+
+    assert len(validated.evidence.normalized_output.hosts) == 1
+    assert validated.evidence.normalized_output.hosts[0].hostnames == (
+        "audit.example",
+    )
+    assert len(validated.zap_analysis.alerts) == 1
+    assert {
+        (item.evidence_source, item.observed_host, item.reason)
+        for item in validated.discarded_evidence
+    } == {
+        ("nmap_xml", "localhost", "target_mismatch"),
+        ("zap_report", "localhost", "target_mismatch"),
+    }
+
+
+def test_evidence_validator_discards_mismatched_tls_and_http_probes():
+    evidence = EvidenceCollector().collect(
+        ScanResult(
+            scanner_name="nmap",
+            target="audit.example",
+            raw_output="<nmaprun />",
+            exit_code=0,
+        )
+    )
+    tls_analysis = TLSAnalysis(
+        target="other.example",
+        resolved_ip="203.0.113.8",
+        port=443,
+        status="established",
+        tls_version="TLSv1.3",
+        cipher_suite="TLS_AES_128_GCM_SHA256",
+        certificate_valid=True,
+        certificate_expired=False,
+        certificate_subject=None,
+        certificate_issuer=None,
+        certificate_expires_at=None,
+        post_quantum_group="X25519MLKEM768",
+        post_quantum_status="negotiated",
+    )
+    http_analysis = HTTPXAnalysis(
+        target="audit.example",
+        initial_url="http://localhost/",
+        final_url="http://localhost/",
+        status_code=200,
+        http_to_https_redirected=False,
+        security_headers=(),
+        redirects=(),
+        technologies=(),
+    )
+
+    validated = EvidenceValidator(
+        "audit.example",
+        ("192.0.2.10",),
+    ).validate(
+        evidence,
+        tls_analysis=tls_analysis,
+        http_analysis=http_analysis,
+    )
+
+    assert validated.tls_analysis is None
+    assert validated.http_analysis is None
+    assert {
+        (item.evidence_source, item.observed_host, item.reason)
+        for item in validated.discarded_evidence
+    } == {
+        ("tls_probe", "other.example", "target_mismatch"),
+        ("httpx_probe", "localhost", "target_mismatch"),
+    }

@@ -15,6 +15,8 @@
     th, td { border-bottom: 1px solid #e4e9f1; padding: .65rem; text-align: left; vertical-align: top; }
     .cbom-inventory { table-layout: fixed; font-size: 0.72rem; }
     .cbom-inventory th, .cbom-inventory td { overflow-wrap: anywhere; }
+    .compact-table { table-layout: fixed; font-size: 0.78rem; }
+    .compact-table th, .compact-table td { overflow-wrap: anywhere; padding: .35rem; }
     th { background: #f7f9fc; }
     .severity { font-weight: 700; }
     .CRITICAL { color: #991b1b; }
@@ -60,10 +62,40 @@
     <h2 id="crypto-posture-score">Crypto Posture Score (0–100)</h2>
     {% if crypto_posture.assessed %}
     <p><strong>{{ crypto_posture.score }}/100 · {{ crypto_posture.label }}</strong></p>
+    {% if score_breakdown %}
+    <h3>Score breakdown</h3>
+    <table class="compact-table">
+      <thead><tr><th>Rule</th><th>Points</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for item in score_breakdown %}
+        <tr><td>{{ item.rule }}</td><td>{{ "%+d"|format(item.points_applied) }}</td><td>{{ item.reason }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
     {% else %}
     <p><strong>Not assessed</strong> — TLS scanning was not included in this audit.</p>
     {% endif %}
   </section>
+
+  {% if discarded_evidence %}
+  <section class="card" aria-labelledby="discarded-evidence">
+    <h2 id="discarded-evidence">Discarded / Unmatched Evidence</h2>
+    <table class="compact-table">
+      <thead><tr><th>Source</th><th>Observed host</th><th>Reason</th><th>Source SHA-256</th></tr></thead>
+      <tbody>
+      {% for item in discarded_evidence %}
+        <tr>
+          <td>{{ item.evidence_source }}</td>
+          <td>{{ item.observed_host }}</td>
+          <td>{{ item.reason }}</td>
+          <td><code>{{ item.source_sha256 }}</code></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
 
   <section class="card" aria-labelledby="cbom-inventory">
     <h2 id="cbom-inventory">CBOM Inventory</h2>
@@ -227,6 +259,9 @@
             <tr><th>Asset</th><td>{{ item.risk.asset|join(", ") }}</td></tr>
             <tr><th>Service</th><td>{{ item.risk.service or "Not identified" }}</td></tr>
             <tr><th>Port</th><td>{{ item.risk.port }}/{{ item.risk.protocol }}</td></tr>
+            <tr><th>Evidence source</th><td>{{ item.risk.evidence_source }}</td></tr>
+            <tr><th>Verification</th><td>{{ item.risk.verification_status }}</td></tr>
+            <tr><th>Source SHA-256</th><td><code>{{ item.risk.source_sha256 }}</code></td></tr>
             {% if item.risk.observed_version %}
             <tr><th>Observed version</th><td>{{ item.risk.observed_version }}</td></tr>
             {% endif %}

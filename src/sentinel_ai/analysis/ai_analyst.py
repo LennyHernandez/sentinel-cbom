@@ -1,8 +1,13 @@
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sentinel_ai.analysis.risk_engine import RiskFinding, RiskReport
+from sentinel_ai.analysis.risk_engine import (
+    CryptoScoreBreakdownItem,
+    RiskFinding,
+    RiskReport,
+)
 
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 
@@ -20,6 +25,15 @@ class AIAnalysis(BaseModel):
 
     evidence_sha256: str
     findings: tuple[FindingAnalysis, ...]
+    crypto_posture_score: int = Field(ge=0, le=100)
+    crypto_posture_label: Literal[
+        "Quantum-Ready",
+        "Transitional",
+        "Transitional-Legacy",
+        "HNDL-Exposed",
+        "Critical-Legacy",
+    ] | None
+    score_breakdown: tuple[CryptoScoreBreakdownItem, ...]
 
 
 class AIAnalyst:
@@ -39,6 +53,9 @@ class AIAnalyst:
             findings=tuple(
                 self._analyze_finding(finding) for finding in risk_report.findings
             ),
+            crypto_posture_score=risk_report.crypto_posture_score,
+            crypto_posture_label=risk_report.crypto_posture_label,
+            score_breakdown=risk_report.score_breakdown,
         )
 
     @staticmethod

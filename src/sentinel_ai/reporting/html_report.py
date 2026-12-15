@@ -35,6 +35,12 @@ def render_html(
         raise ValueError("AI analysis evidence hash does not match the report evidence")
     if len(ai_analysis.findings) != len(risk_report.findings):
         raise ValueError("AI analysis must contain one entry for each risk finding")
+    if (
+        ai_analysis.crypto_posture_score != risk_report.crypto_posture_score
+        or ai_analysis.crypto_posture_label != risk_report.crypto_posture_label
+        or ai_analysis.score_breakdown != risk_report.score_breakdown
+    ):
+        raise ValueError("AI analysis crypto posture does not match the risk report")
     if tls_analysis is not None and tls_analysis.target != risk_report.target:
         raise ValueError("TLS analysis target does not match the report target")
     if http_analysis is not None and http_analysis.target != risk_report.target:
@@ -141,7 +147,9 @@ def render_html(
             "label": risk_report.crypto_posture_label,
             "assessed": risk_report.crypto_posture_assessed,
         },
+        score_breakdown=ai_analysis.score_breakdown,
         crypto_inventory=risk_report.crypto_inventory,
+        discarded_evidence=risk_report.discarded_evidence,
         tls_posture=tls_posture,
         http_analysis=http_analysis,
         zap_analysis=zap_analysis,

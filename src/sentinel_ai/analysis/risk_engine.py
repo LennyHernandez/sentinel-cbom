@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -6,7 +7,12 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sentinel_ai.analysis.evidence import EvidenceRecord, HostEvidence, PortEvidence
+from sentinel_ai.analysis.evidence import (
+    DiscardedEvidence,
+    EvidenceRecord,
+    HostEvidence,
+    PortEvidence,
+)
 from sentinel_ai.scanners.httpx import HTTPXAnalysis
 from sentinel_ai.scanners.tls import CryptoInventoryItem, TLSAnalysis
 from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
@@ -43,6 +49,17 @@ class RiskFinding(BaseModel):
     service: str | None = None
     observed_version: str | None = None
     controls: tuple[ControlMapping, ...]
+    evidence_source: Literal["tls_probe", "httpx_probe", "nmap_xml", "zap_report"]
+    verification_status: Literal["confirmed", "inferred"]
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CryptoScoreBreakdownItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rule: str
+    points_applied: int
+    reason: str
 
 
 class RiskReport(BaseModel):
@@ -52,10 +69,16 @@ class RiskReport(BaseModel):
     findings: tuple[RiskFinding, ...]
     crypto_posture_score: int = Field(default=0, ge=0, le=100)
     crypto_posture_label: Literal[
-        "Quantum-Ready", "Transitional", "HNDL-Exposed", "Critical-Legacy"
+        "Quantum-Ready",
+        "Transitional",
+        "Transitional-Legacy",
+        "HNDL-Exposed",
+        "Critical-Legacy",
     ] | None = None
     crypto_posture_assessed: bool = False
     crypto_inventory: tuple[CryptoInventoryItem, ...] = ()
+    score_breakdown: tuple[CryptoScoreBreakdownItem, ...] = ()
+    discarded_evidence: tuple[DiscardedEvidence, ...] = ()
 
 
 _NETWORK_CONTROLS = (
@@ -178,28 +201,40 @@ class RiskEngine:
         *,
         asset_criticality: Literal["high", "medium", "low"] = "medium",
         data_retention_years: int = 1,
+        discarded_evidence: tuple[DiscardedEvidence, ...] = (),
     ) -> RiskReport:
         findings: list[RiskFinding] = []
         for host in evidence.normalized_output.hosts:
-            findings.extend(self._evaluate_host(host))
+            findings.extend(
+                self._evaluate_host(
+                    host,
+                    source_sha256=evidence.raw_xml_sha256,
+                )
+            )
         if tls_analysis is not None:
             findings.extend(
                 self._evaluate_tls_analysis(
                     tls_analysis,
+                    source_sha256=_artifact_sha256(tls_analysis),
                     elevate_pqc_severity=(
                         asset_criticality == "high" or data_retention_years >= 5
                     ),
                 )
             )
         if http_analysis is not None:
-            findings.extend(self._evaluate_http_analysis(http_analysis))
+            findings.extend(
+                self._evaluate_http_analysis(
+                    http_analysis,
+                    source_sha256=_artifact_sha256(http_analysis),
+                )
+            )
         if zap_analysis is not None:
             findings.extend(self._evaluate_zap_analysis(zap_analysis))
 
         crypto_inventory = (
             _crypto_inventory(tls_analysis) if tls_analysis is not None else ()
         )
-        crypto_score, crypto_label = _crypto_posture(
+        crypto_score, crypto_label, score_breakdown = _crypto_posture(
             tls_analysis,
             crypto_inventory,
         )
@@ -210,10 +245,16 @@ class RiskEngine:
             crypto_posture_label=crypto_label,
             crypto_posture_assessed=tls_analysis is not None,
             crypto_inventory=crypto_inventory,
+            score_breakdown=score_breakdown,
+            discarded_evidence=discarded_evidence,
         )
 
     @staticmethod
-    def _evaluate_http_analysis(analysis: HTTPXAnalysis) -> list[RiskFinding]:
+    def _evaluate_http_analysis(
+        analysis: HTTPXAnalysis,
+        *,
+        source_sha256: str,
+    ) -> list[RiskFinding]:
         if analysis.status_code is None:
             return []
 
@@ -304,25 +345,31 @@ class RiskEngine:
                 severity=severity,
                 score=score,
                 description=description,
+                source_sha256=source_sha256,
             )
             for rule_id, title, severity, score, description in missing_headers
         ]
 
     @staticmethod
     def _evaluate_zap_analysis(analysis: ZAPAnalysis) -> list[RiskFinding]:
-        return [_zap_finding(analysis.target, alert) for alert in analysis.alerts]
+        return [
+            _zap_finding(
+                analysis.target,
+                alert,
+                source_sha256=analysis.raw_report_sha256,
+            )
+            for alert in analysis.alerts
+        ]
 
     @staticmethod
     def _evaluate_tls_analysis(
         analysis: TLSAnalysis,
         *,
+        source_sha256: str,
         elevate_pqc_severity: bool = False,
     ) -> list[RiskFinding]:
         findings: list[RiskFinding] = []
-        legacy_versions = {"TLSv1", "TLSv1.0", "TLSv1.1"}
-        observed_legacy_versions = set(analysis.legacy_protocols_supported)
-        if analysis.tls_version in legacy_versions:
-            observed_legacy_versions.add(analysis.tls_version)
+        observed_legacy_versions = set(_legacy_tls_versions(analysis))
         if observed_legacy_versions:
             legacy_version_list = ", ".join(sorted(observed_legacy_versions))
             findings.append(
@@ -338,6 +385,7 @@ class RiskEngine:
                         "expectations."
                     ),
                     observed_version=legacy_version_list,
+                    source_sha256=source_sha256,
                 )
             )
 
@@ -353,6 +401,7 @@ class RiskEngine:
                         "Certificate validation failed because the peer certificate "
                         "is outside its validity period."
                     ),
+                    source_sha256=source_sha256,
                 )
             )
         elif analysis.certificate_valid is False:
@@ -367,13 +416,12 @@ class RiskEngine:
                         "The certificate chain or hostname did not pass the default "
                         "trust and identity checks."
                     ),
+                    source_sha256=source_sha256,
                 )
             )
 
-        weak_cipher = analysis.weak_cipher_suite
-        if weak_cipher is None and analysis.status == "established":
-            weak_cipher = analysis.cipher_suite
-        if _is_weak_cipher(weak_cipher):
+        weak_cipher = _confirmed_weak_cipher(analysis)
+        if weak_cipher is not None:
             findings.append(
                 _tls_finding(
                     analysis,
@@ -386,6 +434,7 @@ class RiskEngine:
                         "deprecated or weak cryptographic algorithm."
                     ),
                     observed_version=weak_cipher,
+                    source_sha256=source_sha256,
                 )
             )
 
@@ -394,7 +443,7 @@ class RiskEngine:
             if analysis.tls_service_confirmed is not None
             else analysis.status in {"established", "certificate_invalid"}
         )
-        if tls_service_confirmed and analysis.post_quantum_status != "negotiated":
+        if tls_service_confirmed and not _pqc_hybrid_confirmed(analysis):
             not_assessed = analysis.post_quantum_status in {
                 "client_unavailable",
                 "not_tested",
@@ -425,20 +474,34 @@ class RiskEngine:
                         else "X25519MLKEM768 was not confirmed by this handshake; this "
                         "does not by itself prove the server lacks support."
                     ),
+                    verification_status="inferred",
+                    source_sha256=source_sha256,
                 )
             )
         return findings
 
-    def _evaluate_host(self, host: HostEvidence) -> list[RiskFinding]:
+    def _evaluate_host(
+        self,
+        host: HostEvidence,
+        *,
+        source_sha256: str,
+    ) -> list[RiskFinding]:
         findings: list[RiskFinding] = []
         for port in host.ports:
             if port.state != "open":
                 continue
-            findings.extend(self._evaluate_port(host, port))
+            findings.extend(
+                self._evaluate_port(host, port, source_sha256=source_sha256)
+            )
         return findings
 
     @staticmethod
-    def _evaluate_port(host: HostEvidence, port: PortEvidence) -> list[RiskFinding]:
+    def _evaluate_port(
+        host: HostEvidence,
+        port: PortEvidence,
+        *,
+        source_sha256: str,
+    ) -> list[RiskFinding]:
         service_name = port.service.name if port.service is not None else None
         product = port.service.product if port.service is not None else None
         version = port.service.version if port.service is not None else None
@@ -459,6 +522,11 @@ class RiskEngine:
                     service=service_name or product,
                     observed_version=version,
                     controls=_NETWORK_CONTROLS,
+                    evidence_source="nmap_xml",
+                    verification_status=(
+                        "confirmed" if rule is None else "inferred"
+                    ),
+                    source_sha256=source_sha256,
                 )
             ]
         else:
@@ -476,6 +544,9 @@ class RiskEngine:
                     service=service_name or product,
                     observed_version=version,
                     controls=(*_NETWORK_CONTROLS, _MISCONFIGURATION_CONTROL),
+                    evidence_source="nmap_xml",
+                    verification_status="inferred",
+                    source_sha256=source_sha256,
                 )
             ]
 
@@ -502,6 +573,9 @@ class RiskEngine:
                     service=product or service_name,
                     observed_version=version,
                     controls=_OUTDATED_COMPONENT_CONTROLS,
+                    evidence_source="nmap_xml",
+                    verification_status="inferred",
+                    source_sha256=source_sha256,
                 )
             )
         return findings
@@ -577,6 +651,8 @@ def _tls_finding(
     severity: Severity,
     score: int,
     description: str,
+    source_sha256: str,
+    verification_status: Literal["confirmed", "inferred"] = "confirmed",
     observed_version: str | None = None,
 ) -> RiskFinding:
     return RiskFinding(
@@ -591,21 +667,26 @@ def _tls_finding(
         service="TLS",
         observed_version=observed_version or analysis.tls_version,
         controls=_CRYPTOGRAPHY_CONTROLS,
+        evidence_source="tls_probe",
+        verification_status=verification_status,
+        source_sha256=source_sha256,
     )
 
 
 def _crypto_inventory(analysis: TLSAnalysis) -> tuple[CryptoInventoryItem, ...]:
-    if analysis.crypto_inventory:
-        return analysis.crypto_inventory
     status = (
         "confirmed"
-        if analysis.post_quantum_status == "negotiated"
+        if _pqc_hybrid_confirmed(analysis)
         else "client_unavailable"
         if analysis.post_quantum_status == "client_unavailable"
         else "not_confirmed"
     )
-    days_remaining: int | None = None
-    if analysis.certificate_expires_at is not None:
+    days_remaining: int | None = (
+        analysis.crypto_inventory[0].cert_days_remaining
+        if analysis.crypto_inventory
+        else None
+    )
+    if not analysis.crypto_inventory and analysis.certificate_expires_at is not None:
         try:
             expires_at = datetime.fromisoformat(analysis.certificate_expires_at)
             if expires_at.tzinfo is None:
@@ -637,24 +718,100 @@ def _crypto_inventory(analysis: TLSAnalysis) -> tuple[CryptoInventoryItem, ...]:
 def _crypto_posture(
     analysis: TLSAnalysis | None,
     inventory: tuple[CryptoInventoryItem, ...],
-) -> tuple[int, str | None]:
+) -> tuple[int, str | None, tuple[CryptoScoreBreakdownItem, ...]]:
     if analysis is None:
-        return 0, None
+        return 0, None, ()
     inventory_item = inventory[0]
+    breakdown: list[CryptoScoreBreakdownItem] = []
     score = 0
     if analysis.tls_version == "TLSv1.3":
-        score += 60 if inventory_item.pqc_hybrid_status == "confirmed" else 35
+        hybrid_confirmed = _pqc_hybrid_confirmed(analysis)
+        points = 60 if hybrid_confirmed else 35
+        reason = (
+            "TLS 1.3 negotiated the X25519MLKEM768 hybrid group."
+            if hybrid_confirmed
+            else "TLS 1.3 was negotiated, but hybrid PQC was not confirmed."
+        )
+    else:
+        points = 0
+        reason = (
+            f"{analysis.tls_version or 'No TLS version'} does not qualify for "
+            "TLS 1.3 HNDL-resistance points."
+        )
+    score += points
+    breakdown.append(
+        CryptoScoreBreakdownItem(
+            rule="tls_hndl_resistance",
+            points_applied=points,
+            reason=reason,
+        )
+    )
 
     days_remaining = inventory_item.cert_days_remaining
     if days_remaining is None:
-        score += 10
+        points = 10
+        reason = "Certificate lifetime is unavailable; apply the neutral baseline."
     elif 0 <= days_remaining <= 90:
-        score += 40
+        points = 40
+        reason = f"Certificate expires in {days_remaining} days (within 90 days)."
     elif days_remaining <= 398:
-        score += 20
-    score = min(100, max(0, score))
+        points = 20
+        reason = f"Certificate expires in {days_remaining} days (within 398 days)."
+    else:
+        points = 0
+        reason = (
+            "Certificate is expired."
+            if days_remaining < 0
+            else f"Certificate lifetime exceeds 398 days ({days_remaining} days)."
+        )
+    score += points
+    breakdown.append(
+        CryptoScoreBreakdownItem(
+            rule="certificate_crypto_agility",
+            points_applied=points,
+            reason=reason,
+        )
+    )
 
-    if score >= 80:
+    legacy_versions = _legacy_tls_versions(analysis)
+    if legacy_versions:
+        score -= 20
+        breakdown.append(
+            CryptoScoreBreakdownItem(
+                rule="legacy_tls_versions",
+                points_applied=-20,
+                reason=(
+                    "Legacy TLS versions remain accepted: "
+                    f"{', '.join(legacy_versions)}."
+                ),
+            )
+        )
+
+    weak_cipher = _confirmed_weak_cipher(analysis)
+    if weak_cipher is not None:
+        score -= 15
+        breakdown.append(
+            CryptoScoreBreakdownItem(
+                rule="weak_cipher",
+                points_applied=-15,
+                reason=f"Weak cipher suite was confirmed: {weak_cipher}.",
+            )
+        )
+
+    bounded_score = min(100, max(0, score))
+    if bounded_score != score:
+        breakdown.append(
+            CryptoScoreBreakdownItem(
+                rule="score_bounds",
+                points_applied=bounded_score - score,
+                reason="The score is bounded to the 0–100 range.",
+            )
+        )
+    score = bounded_score
+
+    if legacy_versions and score >= 55:
+        label = "Transitional-Legacy"
+    elif score >= 80:
         label = "Quantum-Ready"
     elif score >= 55:
         label = "Transitional"
@@ -662,7 +819,7 @@ def _crypto_posture(
         label = "HNDL-Exposed"
     else:
         label = "Critical-Legacy"
-    return score, label
+    return score, label, tuple(breakdown)
 
 
 def _web_finding(
@@ -674,6 +831,7 @@ def _web_finding(
     severity: Severity,
     score: int,
     description: str,
+    source_sha256: str,
 ) -> RiskFinding:
     return RiskFinding(
         rule_id=rule_id,
@@ -686,10 +844,18 @@ def _web_finding(
         protocol="tcp",
         service="HTTP",
         controls=_WEB_CONTROLS,
+        evidence_source="httpx_probe",
+        verification_status="confirmed",
+        source_sha256=source_sha256,
     )
 
 
-def _zap_finding(target: str, alert: ZAPAlert) -> RiskFinding:
+def _zap_finding(
+    target: str,
+    alert: ZAPAlert,
+    *,
+    source_sha256: str,
+) -> RiskFinding:
     normalized_name = alert.name.casefold()
     if "cookie" in normalized_name and (
         "httponly" in normalized_name or "http only" in normalized_name
@@ -744,6 +910,9 @@ def _zap_finding(target: str, alert: ZAPAlert) -> RiskFinding:
         protocol="tcp",
         service="Web application",
         controls=controls,
+        evidence_source="zap_report",
+        verification_status="inferred",
+        source_sha256=source_sha256,
     )
 
 
@@ -752,6 +921,32 @@ def _is_weak_cipher(cipher_suite: str | None) -> bool:
         return False
     cipher_tokens = set(re.split(r"[-_]", cipher_suite.upper()))
     return bool(cipher_tokens.intersection(_WEAK_CIPHER_TOKENS))
+
+
+def _legacy_tls_versions(analysis: TLSAnalysis) -> tuple[str, ...]:
+    legacy_versions = {"TLSv1", "TLSv1.0", "TLSv1.1"}
+    observed = set(analysis.legacy_protocols_supported).intersection(legacy_versions)
+    if analysis.tls_version in legacy_versions:
+        observed.add(analysis.tls_version)
+    return tuple(sorted(observed))
+
+
+def _pqc_hybrid_confirmed(analysis: TLSAnalysis) -> bool:
+    return (
+        analysis.post_quantum_status == "negotiated"
+        and analysis.post_quantum_group == "X25519MLKEM768"
+    )
+
+
+def _confirmed_weak_cipher(analysis: TLSAnalysis) -> str | None:
+    cipher_suite = analysis.weak_cipher_suite
+    if cipher_suite is None and analysis.status == "established":
+        cipher_suite = analysis.cipher_suite
+    return cipher_suite if _is_weak_cipher(cipher_suite) else None
+
+
+def _artifact_sha256(artifact: BaseModel) -> str:
+    return hashlib.sha256(artifact.model_dump_json().encode("utf-8")).hexdigest()
 
 
 def _severity_for_score(score: int) -> Severity:

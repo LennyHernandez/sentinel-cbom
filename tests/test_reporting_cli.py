@@ -1,10 +1,12 @@
 import hashlib
 import json
+import socket
 from pathlib import Path
 
 from typer.testing import CliRunner
 
 from sentinel_ai import cli
+from sentinel_ai.core.config import AuditProfile
 from sentinel_ai.core.execution import ScanResult
 from sentinel_ai.scanners.httpx import (
     HTTPHeaderObservation,
@@ -45,6 +47,7 @@ def test_cli_generates_html_report_with_evidence_hash(tmp_path):
     assert "Executive summary" in html
     assert "Severity summary" in html
     assert "Crypto Posture Score (0–100)" in html
+    assert "Score breakdown" not in html
     assert "CBOM Inventory" in html
     assert "Open network service observed" in html
     assert "ISO/IEC 27001:2022" in html
@@ -62,6 +65,81 @@ def test_cli_rejects_target_outside_allowlist(tmp_path):
     assert result.exit_code == 1
     assert "not authorized" in result.output
     assert not output.exists()
+
+
+def test_cli_excludes_unmatched_nmap_hosts_from_findings_and_exports_them(
+    tmp_path,
+    monkeypatch,
+):
+    allowlist = tmp_path / "allowlist.json"
+    allowlist.write_text(
+        json.dumps(
+            {
+                "engagement_id": "TEST-001",
+                "authorized_by": "Test",
+                "allowed_targets": ["audit.example", "192.0.2.10"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    profile = AuditProfile(
+        name="isolated-test",
+        scope_allowlist_path=allowlist,
+    )
+    monkeypatch.setattr(cli, "load_profile", lambda _: profile)
+    monkeypatch.setattr(
+        "sentinel_ai.core.execution.socket.getaddrinfo",
+        lambda *args, **kwargs: [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                ("192.0.2.10", 443),
+            )
+        ],
+    )
+    nmap_xml = tmp_path / "nmap.xml"
+    nmap_xml.write_text(
+        '<nmaprun><host><status state="up"/>'
+        '<address addr="127.0.0.1" addrtype="ipv4"/>'
+        '<hostnames><hostname name="localhost"/></hostnames>'
+        '<ports><port protocol="tcp" portid="8080">'
+        '<state state="open"/></port></ports></host></nmaprun>',
+        encoding="utf-8",
+    )
+    output = tmp_path / "audit.html"
+    json_output = tmp_path / "audit.json"
+
+    result = _RUNNER.invoke(
+        cli.app,
+        [
+            "audit",
+            "--target",
+            "audit.example",
+            "--profile",
+            str(tmp_path / "profile.yaml"),
+            "--nmap-xml",
+            str(nmap_xml),
+            "--format",
+            "html",
+            "--output",
+            str(output),
+            "--json-out",
+            str(json_output),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    verdict = json.loads(json_output.read_text(encoding="utf-8"))
+    assert verdict["findings"] == []
+    assert verdict["score_breakdown"] == []
+    assert verdict["discarded_evidence"][0]["reason"] == "target_mismatch"
+    assert verdict["discarded_evidence"][0]["observed_host"] == "localhost"
+    assert verdict["discarded_evidence"][0]["source_sha256"] == hashlib.sha256(
+        nmap_xml.read_bytes()
+    ).hexdigest()
+    assert "Discarded / Unmatched Evidence" in output.read_text(encoding="utf-8")
 
 
 def test_pdf_request_falls_back_to_html_when_pdf_support_is_unavailable(
@@ -122,6 +200,7 @@ def test_check_tls_adds_crypto_findings_and_posture_to_report(tmp_path, monkeypa
     assert result.exit_code == 0, result.output
     html = output.read_text(encoding="utf-8")
     assert "Postura Criptográfica y Preparación Post-Cuántica" in html
+    assert "Score breakdown" in html
     assert "TLSv1.1" in html
     assert "TLS_RSA_WITH_3DES_EDE_CBC_SHA" in html
     assert "X25519MLKEM768" in html
@@ -315,3 +394,58 @@ def test_cli_exports_verdict_and_diff_reports_classical_to_hybrid_migration(
     assert "Classical to hybrid PQC migrations" in diff_html_path.read_text(
         encoding="utf-8"
     )
+
+
+def test_diff_warns_when_targets_differ_in_text_and_html(tmp_path):
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    baseline_path.write_text(
+        json.dumps(
+            {
+                "target": "baseline.example",
+                "crypto_posture_score": 50,
+                "crypto_inventory": [],
+                "findings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    current_path.write_text(
+        json.dumps(
+            {
+                "target": "current.example",
+                "crypto_posture_score": 70,
+                "crypto_inventory": [],
+                "findings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    expected_warning = (
+        "WARNING: Comparing different targets "
+        "(baseline.example vs current.example); migration metrics apply only to matching assets"
+    )
+
+    text_result = _RUNNER.invoke(
+        cli.app,
+        ["diff", str(baseline_path), str(current_path)],
+    )
+    assert text_result.exit_code == 0, text_result.output
+    assert expected_warning in text_result.output
+
+    html_path = tmp_path / "diff.html"
+    html_result = _RUNNER.invoke(
+        cli.app,
+        [
+            "diff",
+            str(baseline_path),
+            str(current_path),
+            "--format",
+            "html",
+            "--output",
+            str(html_path),
+        ],
+    )
+    assert html_result.exit_code == 0, html_result.output
+    assert expected_warning in html_result.output
+    assert expected_warning in html_path.read_text(encoding="utf-8")

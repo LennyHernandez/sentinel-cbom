@@ -1,5 +1,6 @@
 import hashlib
 import xml.etree.ElementTree as ET
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,6 +50,15 @@ class EvidenceRecord(BaseModel):
 
     def to_json(self) -> str:
         return self.model_dump_json()
+
+
+class DiscardedEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence_source: Literal["nmap_xml", "zap_report", "tls_probe", "httpx_probe"]
+    reason: Literal["target_mismatch"]
+    observed_host: str
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class EvidenceCollector:

@@ -5,7 +5,14 @@ from pydantic import BaseModel, ConfigDict
 
 from sentinel_ai.analysis.evidence import EvidenceCollector, EvidenceRecord
 from sentinel_ai.core.config import AuditProfile, ScannerModule, load_profile
+from sentinel_ai.core.evidence_validator import (
+    EvidenceValidationResult,
+    EvidenceValidator,
+)
 from sentinel_ai.core.execution import ScanResult, resolve_and_authorize_target
+from sentinel_ai.scanners.httpx import HTTPXAnalysis
+from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_ai.scanners.zap import ZAPAnalysis
 from sentinel_ai.scope.authorization import ScopeManager
 
 
@@ -50,3 +57,20 @@ class Orchestrator:
         results: Sequence[ScanResult],
     ) -> tuple[EvidenceRecord, ...]:
         return tuple(self.evidence_collector.collect(result) for result in results)
+
+    @staticmethod
+    def validate_evidence(
+        target: str,
+        resolved_addresses: tuple[str, ...],
+        evidence: EvidenceRecord,
+        *,
+        tls_analysis: TLSAnalysis | None = None,
+        http_analysis: HTTPXAnalysis | None = None,
+        zap_analysis: ZAPAnalysis | None = None,
+    ) -> EvidenceValidationResult:
+        return EvidenceValidator(target, resolved_addresses).validate(
+            evidence,
+            tls_analysis=tls_analysis,
+            http_analysis=http_analysis,
+            zap_analysis=zap_analysis,
+        )

@@ -26,12 +26,24 @@ class AuditDiff(BaseModel):
     tls_legacy_changes: tuple[LegacyTLSChange, ...]
     new_findings: tuple[str, ...]
     resolved_findings: tuple[str, ...]
+    warning: str | None = None
 
 
 def compare_audits(
     baseline: dict[str, Any],
     current: dict[str, Any],
 ) -> AuditDiff:
+    baseline_target = str(baseline.get("target", "unknown"))
+    current_target = str(current.get("target", "unknown"))
+    warning = (
+        None
+        if baseline_target == current_target
+        else (
+            "WARNING: Comparing different targets "
+            f"({baseline_target} vs {current_target}); migration metrics apply only "
+            "to matching assets"
+        )
+    )
     baseline_score = _score(baseline)
     current_score = _score(current)
     baseline_items = _inventory(baseline)
@@ -78,7 +90,7 @@ def compare_audits(
     baseline_findings = _findings(baseline)
     current_findings = _findings(current)
     return AuditDiff(
-        target=str(current.get("target", baseline.get("target", "unknown"))),
+        target=current_target,
         baseline_crypto_posture_score=baseline_score,
         current_crypto_posture_score=current_score,
         crypto_posture_score_delta=current_score - baseline_score,
@@ -86,6 +98,7 @@ def compare_audits(
         tls_legacy_changes=tuple(legacy_changes),
         new_findings=tuple(sorted(current_findings - baseline_findings)),
         resolved_findings=tuple(sorted(baseline_findings - current_findings)),
+        warning=warning,
     )
 
 
@@ -111,8 +124,9 @@ def render_diff_html(audit_diff: AuditDiff) -> str:
 <html lang="en"><head><meta charset="utf-8"><title>Sentinel AI Audit Diff</title>
 <style>body{{font-family:Arial,sans-serif;max-width:900px;margin:2rem auto;color:#172033}}
 table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #dce2ec;padding:.6rem;text-align:left}}
-section{{margin:1.5rem 0}}</style></head><body>
+section{{margin:1.5rem 0}}.warning{{color:#b45309;font-weight:700}}</style></head><body>
 <h1>Audit comparison</h1><p><strong>Target:</strong> {escape(audit_diff.target)}</p>
+{f'<p class="warning">{escape(audit_diff.warning)}</p>' if audit_diff.warning else ''}
 <p><strong>Crypto Posture Score:</strong> {audit_diff.baseline_crypto_posture_score}
 → {audit_diff.current_crypto_posture_score}
 (delta {audit_diff.crypto_posture_score_delta:+d})</p>
@@ -133,8 +147,10 @@ def render_diff_text(audit_diff: AuditDiff) -> str:
             f"{audit_diff.current_crypto_posture_score} "
             f"(delta {audit_diff.crypto_posture_score_delta:+d})"
         ),
-        "Classical to hybrid PQC migrations:",
     ]
+    if audit_diff.warning:
+        lines.insert(1, audit_diff.warning)
+    lines.append("Classical to hybrid PQC migrations:")
     lines.extend(f"  - {asset}" for asset in audit_diff.pqc_migrations)
     if not audit_diff.pqc_migrations:
         lines.append("  - None")
