@@ -4,12 +4,12 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from sentinel_ai.analysis.ai_analyst import AIAnalysis
-from sentinel_ai.analysis.risk_engine import RiskReport, Severity
-from sentinel_ai.core.signing import SignatureBlock
-from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import TLSAnalysis
-from sentinel_ai.scanners.zap import ZAPAnalysis
+from sentinel_cbom.analysis.ai_analyst import AIAnalysis
+from sentinel_cbom.analysis.risk_engine import RiskReport, Severity
+from sentinel_cbom.core.signing import SignatureBlock
+from sentinel_cbom.scanners.httpx import HTTPXAnalysis
+from sentinel_cbom.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.zap import ZAPAnalysis
 
 _TEMPLATE_DIRECTORY = Path(__file__).resolve().parent / "templates"
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")

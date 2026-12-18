@@ -3,8 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sentinel_ai.analysis.models import ScoreBreakdownItem
-from sentinel_ai.analysis.risk_engine import (
+from sentinel_cbom.analysis.models import ScoreBreakdownItem
+from sentinel_cbom.analysis.risk_engine import (
     RiskFinding,
     RiskReport,
 )

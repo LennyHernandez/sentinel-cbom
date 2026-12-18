@@ -6,16 +6,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from sentinel_ai.analysis.evidence import EvidenceCollector
-from sentinel_ai.core.config import AuditProfile, ScannerSettings, load_profile
-from sentinel_ai.core.evidence_validator import EvidenceValidator
-from sentinel_ai.core.execution import ScanResult, resolve_and_authorize_target
-from sentinel_ai.core.orchestrator import Orchestrator
-from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import TLSAnalysis
-from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
-from sentinel_ai.scope.authorization import ScopeManager
-from sentinel_ai.scope.target_validator import normalize_target
+from sentinel_cbom.analysis.evidence import EvidenceCollector
+from sentinel_cbom.core.config import AuditProfile, ScannerSettings, load_profile
+from sentinel_cbom.core.evidence_validator import EvidenceValidator
+from sentinel_cbom.core.execution import ScanResult, resolve_and_authorize_target
+from sentinel_cbom.core.orchestrator import Orchestrator
+from sentinel_cbom.scanners.httpx import HTTPXAnalysis
+from sentinel_cbom.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.zap import ZAPAlert, ZAPAnalysis
+from sentinel_cbom.scope.authorization import ScopeManager
+from sentinel_cbom.scope.target_validator import normalize_target
 
 
 def _write_allowlist(path: Path, targets: list[str]) -> Path:
@@ -72,7 +72,7 @@ def test_dns_resolution_requires_authorization_for_each_ip(tmp_path, monkeypatch
     )
     manager = ScopeManager(allowlist_path)
     monkeypatch.setattr(
-        "sentinel_ai.core.execution.socket.getaddrinfo",
+        "sentinel_cbom.core.execution.socket.getaddrinfo",
         lambda *args, **kwargs: [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.8", 443)),
             (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::8", 443, 0, 0)),
@@ -102,7 +102,7 @@ def test_orchestrator_builds_plan_only_after_scope_validation(tmp_path, monkeypa
         nmap=ScannerSettings(enabled=True, timeout_seconds=12),
     )
     monkeypatch.setattr(
-        "sentinel_ai.core.execution.socket.getaddrinfo",
+        "sentinel_cbom.core.execution.socket.getaddrinfo",
         lambda *args, **kwargs: [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0)),
             (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0, 0, 0)),

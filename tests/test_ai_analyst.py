@@ -3,14 +3,14 @@ import json
 
 import pytest
 
-from sentinel_ai.analysis.ai_analyst import AIAnalyst
-from sentinel_ai.analysis.evidence import (
+from sentinel_cbom.analysis.ai_analyst import AIAnalyst
+from sentinel_cbom.analysis.evidence import (
     EvidenceRecord,
     HostEvidence,
     NmapOutput,
     PortEvidence,
 )
-from sentinel_ai.analysis.risk_engine import RiskEngine
+from sentinel_cbom.analysis.risk_engine import RiskEngine
 
 
 def _risk_report_json():
@@ -40,7 +40,7 @@ def _risk_report_json():
 
 def test_ai_analyst_uses_offline_templates_even_with_api_key(monkeypatch):
     risk_json, evidence_hash = _risk_report_json()
-    monkeypatch.setenv("SENTINEL_AI_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("SENTINEL_CBOM_API_KEY", "not-a-real-key")
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "test_ai_analyst")
 
     analysis = AIAnalyst().analyze(risk_json, evidence_hash)

@@ -1,15 +1,15 @@
 from datetime import UTC, datetime, timedelta
 
-from sentinel_ai.analysis.ai_analyst import AIAnalyst
-from sentinel_ai.analysis.evidence import (
+from sentinel_cbom.analysis.ai_analyst import AIAnalyst
+from sentinel_cbom.analysis.evidence import (
     EvidenceRecord,
     HostEvidence,
     NmapOutput,
     PortEvidence,
     ServiceEvidence,
 )
-from sentinel_ai.analysis.risk_engine import RiskEngine, Severity
-from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_cbom.analysis.risk_engine import RiskEngine, Severity
+from sentinel_cbom.scanners.tls import TLSAnalysis
 
 
 def _evidence(*ports: PortEvidence) -> EvidenceRecord:

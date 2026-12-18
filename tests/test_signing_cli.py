@@ -4,8 +4,8 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from sentinel_ai import cli
-from sentinel_ai.core.signing import canonical_json_bytes
+from sentinel_cbom import cli
+from sentinel_cbom.core.signing import canonical_json_bytes
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _PROFILE = _PROJECT_ROOT / "examples" / "perfil_rapido.yaml"

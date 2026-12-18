@@ -14,15 +14,15 @@ from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from pydantic import BaseModel, ConfigDict
 
-from sentinel_ai.analysis.cbom import classify_obsolescence
-from sentinel_ai.analysis.models import CryptoInventoryItem
-from sentinel_ai.core.execution import (
+from sentinel_cbom.analysis.cbom import classify_obsolescence
+from sentinel_cbom.analysis.models import CryptoInventoryItem
+from sentinel_cbom.core.execution import (
     BaseScanner,
     ScanResult,
     resolve_and_authorize_target,
 )
-from sentinel_ai.scope.authorization import ScopeManager
-from sentinel_ai.scope.target_validator import normalize_target
+from sentinel_cbom.scope.authorization import ScopeManager
+from sentinel_cbom.scope.target_validator import normalize_target
 
 _POST_QUANTUM_GROUP = "X25519MLKEM768"
 _MAX_HANDSHAKES_PER_TARGET = 5

@@ -2,19 +2,19 @@ import hashlib
 import json
 from pathlib import Path
 
-from sentinel_ai.analysis.ai_analyst import AIAnalyst
-from sentinel_ai.analysis.evidence import EvidenceCollector
-from sentinel_ai.analysis.risk_engine import RiskEngine
-from sentinel_ai.core.execution import ScanResult
-from sentinel_ai.reporting.html_report import render_html
-from sentinel_ai.scanners.httpx import (
+from sentinel_cbom.analysis.ai_analyst import AIAnalyst
+from sentinel_cbom.analysis.evidence import EvidenceCollector
+from sentinel_cbom.analysis.risk_engine import RiskEngine
+from sentinel_cbom.core.execution import ScanResult
+from sentinel_cbom.reporting.html_report import render_html
+from sentinel_cbom.scanners.httpx import (
     HTTPHeaderObservation,
     HTTPRedirect,
     HTTPXAnalysis,
 )
-from sentinel_ai.scanners.tls import TLSAnalysis
-from sentinel_ai.scanners.zap import ZAPAnalysis, ZAPScanner
-from sentinel_ai.scope.authorization import ScopeManager
+from sentinel_cbom.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.zap import ZAPAnalysis, ZAPScanner
+from sentinel_cbom.scope.authorization import ScopeManager
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 

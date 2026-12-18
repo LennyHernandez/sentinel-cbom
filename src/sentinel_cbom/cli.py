@@ -5,32 +5,33 @@ from typing import Annotated, Literal
 
 import typer
 
-from sentinel_ai.analysis.ai_analyst import AIAnalyst
-from sentinel_ai.analysis.cbom import export_cyclonedx_cbom
-from sentinel_ai.analysis.diff import (
+from sentinel_cbom.analysis.ai_analyst import AIAnalyst
+from sentinel_cbom.analysis.cbom import export_cyclonedx_cbom
+from sentinel_cbom.analysis.diff import (
     compare_audits,
     render_diff_html,
     render_diff_text,
 )
-from sentinel_ai.analysis.risk_engine import RiskEngine
-from sentinel_ai.core.config import load_profile
-from sentinel_ai.core.execution import ScanResult
-from sentinel_ai.core.orchestrator import Orchestrator
-from sentinel_ai.core.signing import (
+from sentinel_cbom.analysis.risk_engine import RiskEngine
+from sentinel_cbom.core.config import load_profile
+from sentinel_cbom.core.execution import ScanResult
+from sentinel_cbom.core.orchestrator import Orchestrator
+from sentinel_cbom.core.signing import (
     SignatureBlock,
     SignatureVerificationError,
     generate_keypair,
     sign_verdict,
     verify_verdict,
 )
-from sentinel_ai.reporting.html_report import render_html
-from sentinel_ai.reporting.pdf_report import PdfUnavailableError, write_pdf
-from sentinel_ai.scanners.httpx import HTTPXAnalysis, HTTPXScanner
-from sentinel_ai.scanners.tls import TLSAnalysis, TLSAnalyzer
-from sentinel_ai.scanners.zap import ZAPAnalysis, ZAPScanner
+from sentinel_cbom.reporting.html_report import render_html
+from sentinel_cbom.reporting.pdf_report import PdfUnavailableError, write_pdf
+from sentinel_cbom.scanners.httpx import HTTPXAnalysis, HTTPXScanner
+from sentinel_cbom.scanners.tls import TLSAnalysis, TLSAnalyzer
+from sentinel_cbom.scanners.zap import ZAPAnalysis, ZAPScanner
 
 app = typer.Typer(
-    help="Analyze authorized Nmap and web evidence and generate audit reports."
+    name="sentinel-cbom",
+    help="Sentinel CBOM: analyze authorized Nmap and web evidence and generate audit reports.",
 )
 
 

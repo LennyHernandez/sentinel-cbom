@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="820" viewBox="0 0 1280 820" role="img" aria-labelledby="title description">
-  <title id="title">Sentinel AI architecture</title>
+  <title id="title">Sentinel CBOM architecture</title>
   <desc id="description">Scope-authorized Nmap, TLS, HTTP, and passive ZAP evidence flows through deterministic risk analysis to HTML and PDF reports.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">

@@ -5,17 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from sentinel_ai.analysis.evidence import EvidenceRecord, NmapOutput
-from sentinel_ai.analysis.risk_engine import RiskEngine, Severity
-from sentinel_ai.scanners import httpx as httpx_scanner
-from sentinel_ai.scanners.httpx import (
+from sentinel_cbom.analysis.evidence import EvidenceRecord, NmapOutput
+from sentinel_cbom.analysis.risk_engine import RiskEngine, Severity
+from sentinel_cbom.scanners import httpx as httpx_scanner
+from sentinel_cbom.scanners.httpx import (
     HTTPHeaderObservation,
     HTTPRedirect,
     HTTPXAnalysis,
     HTTPXScanner,
 )
-from sentinel_ai.scanners.zap import ZAPAnalysis, ZAPScanner
-from sentinel_ai.scope.authorization import ScopeManager
+from sentinel_cbom.scanners.zap import ZAPAnalysis, ZAPScanner
+from sentinel_cbom.scope.authorization import ScopeManager
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _ALLOWLIST = _PROJECT_ROOT / "scope_allowlist.json"

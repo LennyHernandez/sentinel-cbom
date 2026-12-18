@@ -3,17 +3,17 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from sentinel_ai.analysis.evidence import EvidenceCollector, EvidenceRecord
-from sentinel_ai.core.config import AuditProfile, ScannerModule, load_profile
-from sentinel_ai.core.evidence_validator import (
+from sentinel_cbom.analysis.evidence import EvidenceCollector, EvidenceRecord
+from sentinel_cbom.core.config import AuditProfile, ScannerModule, load_profile
+from sentinel_cbom.core.evidence_validator import (
     EvidenceValidationResult,
     EvidenceValidator,
 )
-from sentinel_ai.core.execution import ScanResult, resolve_and_authorize_target
-from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import TLSAnalysis
-from sentinel_ai.scanners.zap import ZAPAnalysis
-from sentinel_ai.scope.authorization import ScopeManager
+from sentinel_cbom.core.execution import ScanResult, resolve_and_authorize_target
+from sentinel_cbom.scanners.httpx import HTTPXAnalysis
+from sentinel_cbom.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.zap import ZAPAnalysis
+from sentinel_cbom.scope.authorization import ScopeManager
 
 
 class AuditPlan(BaseModel):

@@ -28,5 +28,5 @@ COPY scope_allowlist.json ./
 
 USER sentinel
 
-ENTRYPOINT ["sentinel-ai"]
+ENTRYPOINT ["sentinel-cbom"]
 CMD ["--help"]

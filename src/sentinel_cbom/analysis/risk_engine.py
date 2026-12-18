@@ -7,21 +7,21 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sentinel_ai.analysis.cbom import build_cbom_assets, classify_obsolescence
-from sentinel_ai.analysis.evidence import (
+from sentinel_cbom.analysis.cbom import build_cbom_assets, classify_obsolescence
+from sentinel_cbom.analysis.evidence import (
     DiscardedEvidence,
     EvidenceRecord,
     HostEvidence,
     PortEvidence,
 )
-from sentinel_ai.analysis.models import (
+from sentinel_cbom.analysis.models import (
     CBOMAsset,
     CryptoInventoryItem,
     ScoreBreakdownItem,
 )
-from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import TLSAnalysis
-from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
+from sentinel_cbom.scanners.httpx import HTTPXAnalysis
+from sentinel_cbom.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.zap import ZAPAlert, ZAPAnalysis
 
 
 class Severity(StrEnum):

@@ -6,15 +6,15 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
-from sentinel_ai.analysis.evidence import (
+from sentinel_cbom.analysis.evidence import (
     DiscardedEvidence,
     EvidenceRecord,
     NmapOutput,
 )
-from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import TLSAnalysis
-from sentinel_ai.scanners.zap import ZAPAnalysis
-from sentinel_ai.scope.target_validator import normalize_target
+from sentinel_cbom.scanners.httpx import HTTPXAnalysis
+from sentinel_cbom.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.zap import ZAPAnalysis
+from sentinel_cbom.scope.target_validator import normalize_target
 
 
 @dataclass(frozen=True)

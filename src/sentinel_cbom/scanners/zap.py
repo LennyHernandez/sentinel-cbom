@@ -8,9 +8,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sentinel_ai.core.execution import BaseScanner, ScanResult
-from sentinel_ai.scope.authorization import ScopeManager
-from sentinel_ai.scope.target_validator import normalize_target
+from sentinel_cbom.core.execution import BaseScanner, ScanResult
+from sentinel_cbom.scope.authorization import ScopeManager
+from sentinel_cbom.scope.target_validator import normalize_target
 
 _MAX_REPORT_BYTES = 20 * 1024 * 1024
 _XML_DECLARATION_PATTERN = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)

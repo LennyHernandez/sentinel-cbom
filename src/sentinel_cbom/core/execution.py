@@ -4,9 +4,9 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel, ConfigDict
 
-from sentinel_ai.core.config import ScannerModule
-from sentinel_ai.scope.authorization import ScopeManager
-from sentinel_ai.scope.target_validator import normalize_target
+from sentinel_cbom.core.config import ScannerModule
+from sentinel_cbom.scope.authorization import ScopeManager
+from sentinel_cbom.scope.target_validator import normalize_target
 
 
 class ScanResult(BaseModel):

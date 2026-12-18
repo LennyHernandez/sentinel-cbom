@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sentinel_ai.core.execution import ScanResult
+from sentinel_cbom.core.execution import ScanResult
 
 
 class ServiceEvidence(BaseModel):

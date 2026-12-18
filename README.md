@@ -1,14 +1,14 @@
-# Sentinel AI
+# Sentinel CBOM
 
-[![CI](https://github.com/LennyHernandez/sentinel-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LennyHernandez/sentinel-ai/actions/workflows/ci.yml)
+[![CI](https://github.com/LennyHernandez/sentinel-cbom/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LennyHernandez/sentinel-cbom/actions/workflows/ci.yml)
 
 **A scope-controlled security audit harness for Nmap evidence, TLS posture,
 HTTP security headers, and passive OWASP ZAP reports.**
 
-Sentinel AI combines authorized checks with deterministic risk analysis,
+Sentinel CBOM combines authorized checks with deterministic risk analysis,
 evidence integrity hashes, and HTML/PDF reporting. 
 
-![Sentinel AI architecture](docs/architecture.png)
+![Sentinel CBOM architecture](docs/architecture.png)
 
 ## Architecture
 
@@ -30,7 +30,7 @@ flowchart TD
     ZAP -. "source report digest" .-> Reports
 ```
 
-![Sentinel AI generated report preview](docs/report-preview.png)
+![Sentinel CBOM generated report preview](docs/report-preview.png)
 
 ## Features
 
@@ -50,9 +50,9 @@ flowchart TD
   27001 / OWASP mappings. Executive analysis is offline and reports are
   available in HTML, with optional PDF export.
 
-## Post-Quantum Readiness, CBOM & Historical Diff (`v1.1.0`)
+## Post-Quantum Readiness, CBOM & Historical Diff (`v1.4.0`)
 
-`sentinel-ai` generates a lightweight **Cryptographic Bill of Materials
+`sentinel-cbom` generates a lightweight **Cryptographic Bill of Materials
 (CBOM)** and a deterministic **Crypto Posture Score (0–100)** evaluating
 exposure to *Harvest Now, Decrypt Later* (HNDL) attacks and certificate
 crypto-agility, weighted by `asset_criticality` and `data_retention_years` in
@@ -60,7 +60,7 @@ the audit profile.
 
 ```bash
 # Export structured JSON assessment alongside the HTML/PDF report
-sentinel-ai audit \
+sentinel-cbom audit \
   --target scanme.nmap.org \
   --profile examples/perfil_rapido.yaml \
   --nmap-xml examples/sample_nmap.xml \
@@ -69,7 +69,7 @@ sentinel-ai audit \
   --json-out reports/baseline.json
 
 # Compare two assessments to track PQC migration progress
-sentinel-ai diff reports/baseline.json reports/current.json
+sentinel-cbom diff reports/baseline.json reports/current.json
 ```
 
 Audit verdicts retain finding provenance (`evidence_source`,
@@ -78,7 +78,7 @@ that does not match the audited target or its authorized resolved addresses is
 excluded and listed as `discarded_evidence`. The score's `score_breakdown`
 records its deterministic point changes; accepted TLS 1.0/1.1 deduct 20 points
 and cap the label at `Transitional-Legacy`, while a confirmed weak cipher
-deducts 15. `sentinel-ai diff` warns when comparing different audit targets.
+deducts 15. `sentinel-cbom diff` warns when comparing different audit targets.
 The independent **Crypto Agility Score (0–100)** scores certificate rotation,
 legacy TLS support, certificate key strength, and modern/hybrid negotiation.
 Historical diffs show both score deltas and classify matching endpoints as
@@ -87,7 +87,7 @@ The audit can also export an advanced CBOM as CycloneDX 1.6 JSON, with
 deterministic obsolescence classifications and migration recommendations:
 
 ```powershell
-sentinel-ai audit --target scanme.nmap.org --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-tls --json-out reports/audit.json --cbom-out reports/cbom.cdx.json
+sentinel-cbom audit --target scanme.nmap.org --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-tls --json-out reports/audit.json --cbom-out reports/cbom.cdx.json
 ```
 
 The CBOM identifies deprecated TLS 1.0/1.1, transitional TLS 1.2, modern TLS
@@ -98,15 +98,15 @@ Generate an Ed25519 key pair, sign an exported verdict, and verify its
 integrity and authorship:
 
 ```bash
-sentinel-ai keygen --out-dir keys
-sentinel-ai audit \
+sentinel-cbom keygen --out-dir keys
+sentinel-cbom audit \
   --target scanme.nmap.org \
   --profile examples/perfil_rapido.yaml \
   --nmap-xml examples/sample_nmap.xml \
   --format html --output reports/signed-audit.html \
   --json-out reports/signed-audit.json \
   --sign-key keys/sentinel_signing_private.pem
-sentinel-ai verify reports/signed-audit.json \
+sentinel-cbom verify reports/signed-audit.json \
   --pub-key keys/sentinel_signing_public.pem
 ```
 
@@ -121,7 +121,7 @@ Python 3.11 or newer is required.
 
 ```powershell
 python -m pip install -e ".[dev]"
-sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html
+sentinel-cbom audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html
 ```
 
 The generated report is written under `reports/`. The included profile uses
@@ -133,9 +133,9 @@ The image installs WeasyPrint and its native Pango/Harfbuzz libraries. Build it
 from the repository root:
 
 ```powershell
-docker build -t sentinel-ai:local .
+docker build -t sentinel-cbom:local .
 New-Item -ItemType Directory -Force reports | Out-Null
-docker run --rm -v "${PWD}/reports:/app/reports" sentinel-ai:local audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html
+docker run --rm -v "${PWD}/reports:/app/reports" sentinel-cbom:local audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html
 ```
 
 For PDF, change `--format html` to `--format pdf`. The report directory is
@@ -156,9 +156,9 @@ The GitHub Actions workflow publishes `latest` from `main`, both `vX.Y.Z` and
 and run an audit without building locally:
 
 ```powershell
-docker pull ghcr.io/lennyhernandez/sentinel-ai:latest
+docker pull ghcr.io/lennyhernandez/sentinel-cbom:latest
 New-Item -ItemType Directory -Force reports | Out-Null
-docker run --rm -v "${PWD}/reports:/app/reports" ghcr.io/lennyhernandez/sentinel-ai:latest audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html --output reports/audit.html
+docker run --rm -v "${PWD}/reports:/app/reports" ghcr.io/lennyhernandez/sentinel-cbom:latest audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format html --output reports/audit.html
 ```
 
 Add `--check-tls` or `--check-http` to opt in to the corresponding authorized
@@ -174,7 +174,7 @@ If the package is private, authenticate first with
 ### TLS posture
 
 ```powershell
-sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-tls --format html
+sentinel-cbom audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-tls --format html
 ```
 
 TLS runs only after target authorization. It is limited to five handshakes
@@ -190,7 +190,7 @@ evidence of server support or lack of support.
 ### HTTP security headers
 
 ```powershell
-sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-http --http-port 8080 --format html
+sentinel-cbom audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-http --http-port 8080 --format html
 ```
 
 HTTP inspection uses a bounded GET, follows at most five same-host redirects,
@@ -201,7 +201,7 @@ this check.
 ### Passive OWASP ZAP report ingestion
 
 ```powershell
-sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --zap-report path/to/zap-report.json --format html
+sentinel-cbom audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --zap-report path/to/zap-report.json --format html
 ```
 
 Use an existing ZAP JSON or XML report. Ingestion is local and offline; reports
@@ -214,7 +214,7 @@ For a local install, install the optional extra:
 
 ```powershell
 python -m pip install -e ".[pdf]"
-sentinel-ai audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format pdf
+sentinel-cbom audit --target 127.0.0.1 --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --format pdf
 ```
 
 On systems where WeasyPrint's native libraries are unavailable, the CLI reports
@@ -225,7 +225,7 @@ native dependencies.
 
 - Only audit assets you own or have explicit written authorization to assess.
 - The allowlist is a guardrail, not a substitute for authorization.
-- Nmap evidence is supplied as a file; Sentinel AI does not execute Nmap.
+- Nmap evidence is supplied as a file; Sentinel CBOM does not execute Nmap.
 - TLS and HTTP checks make network connections only when explicitly enabled by
   a CLI flag or profile.
 - ZAP ingestion never runs active tests.

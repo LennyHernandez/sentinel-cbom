@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from sentinel_ai.scanners import tls
-from sentinel_ai.scanners.tls import TLSAnalysis, TLSAnalyzer
-from sentinel_ai.scope.authorization import ScopeManager
+from sentinel_cbom.scanners import tls
+from sentinel_cbom.scanners.tls import TLSAnalysis, TLSAnalyzer
+from sentinel_cbom.scope.authorization import ScopeManager
 
 
 def _scope_manager(path: Path, targets: list[str]) -> ScopeManager:

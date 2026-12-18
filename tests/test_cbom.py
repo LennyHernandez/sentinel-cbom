@@ -1,4 +1,4 @@
-from sentinel_ai.analysis.cbom import (
+from sentinel_cbom.analysis.cbom import (
     build_cbom_assets,
     classify_obsolescence,
     export_cyclonedx_cbom,
@@ -124,7 +124,7 @@ def test_export_cyclonedx_cbom_uses_1_6_crypto_asset_components():
 
     assert bom["bomFormat"] == "CycloneDX"
     assert bom["specVersion"] == "1.6"
-    assert bom["metadata"]["tools"]["components"][0]["name"] == "sentinel-ai"
+    assert bom["metadata"]["tools"]["components"][0]["name"] == "sentinel-cbom"
     assert len(bom["components"]) == 4
     assert all(
         component["type"] == "cryptographic-asset"

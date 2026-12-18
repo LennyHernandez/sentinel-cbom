@@ -5,14 +5,14 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from sentinel_ai import cli
-from sentinel_ai.core.config import AuditProfile
-from sentinel_ai.core.execution import ScanResult
-from sentinel_ai.scanners.httpx import (
+from sentinel_cbom import cli
+from sentinel_cbom.core.config import AuditProfile
+from sentinel_cbom.core.execution import ScanResult
+from sentinel_cbom.scanners.httpx import (
     HTTPHeaderObservation,
     HTTPXAnalysis,
 )
-from sentinel_ai.scanners.tls import TLSAnalysis
+from sentinel_cbom.scanners.tls import TLSAnalysis
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _PROFILE = _PROJECT_ROOT / "examples" / "perfil_rapido.yaml"
@@ -90,7 +90,7 @@ def test_cli_excludes_unmatched_nmap_hosts_from_findings_and_exports_them(
     )
     monkeypatch.setattr(cli, "load_profile", lambda _: profile)
     monkeypatch.setattr(
-        "sentinel_ai.core.execution.socket.getaddrinfo",
+        "sentinel_cbom.core.execution.socket.getaddrinfo",
         lambda *args, **kwargs: [
             (
                 socket.AF_INET,

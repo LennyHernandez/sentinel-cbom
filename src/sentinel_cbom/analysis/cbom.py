@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from sentinel_ai.analysis.models import CBOMAsset, CryptoAssetType, ObsolescenceStatus
+from sentinel_cbom.analysis.models import CBOMAsset, CryptoAssetType, ObsolescenceStatus
 
 _TLS_LEGACY = {"TLSv1", "TLSv1.0", "TLSv1.1"}
 
@@ -260,12 +260,12 @@ def export_cyclonedx_cbom(audit_result: BaseModel | Mapping[str, Any]) -> dict[s
                 "components": [
                     {
                         "type": "application",
-                        "name": "sentinel-ai",
+                        "name": "sentinel-cbom",
                         "version": "0.1.0",
                     }
                 ]
             },
-            "properties": [{"name": "sentinel-ai:target", "value": target}],
+            "properties": [{"name": "sentinel-cbom:target", "value": target}],
         },
         "components": components,
     }
@@ -313,38 +313,38 @@ def _cyclonedx_component(asset: CBOMAsset) -> dict[str, Any]:
         f"{asset.target}|{asset.port}|{asset.asset_type}|{asset.name}".encode()
     ).hexdigest()
     properties = [
-        {"name": "sentinel-ai:target", "value": asset.target},
-        {"name": "sentinel-ai:port", "value": str(asset.port)},
-        {"name": "sentinel-ai:assetType", "value": asset.asset_type},
-        {"name": "sentinel-ai:obsolescenceStatus", "value": asset.obsolescence_status},
-        {"name": "sentinel-ai:obsolescenceReason", "value": asset.obsolescence_reason},
+        {"name": "sentinel-cbom:target", "value": asset.target},
+        {"name": "sentinel-cbom:port", "value": str(asset.port)},
+        {"name": "sentinel-cbom:assetType", "value": asset.asset_type},
+        {"name": "sentinel-cbom:obsolescenceStatus", "value": asset.obsolescence_status},
+        {"name": "sentinel-cbom:obsolescenceReason", "value": asset.obsolescence_reason},
         {
-            "name": "sentinel-ai:migrationRecommendation",
+            "name": "sentinel-cbom:migrationRecommendation",
             "value": asset.migration_recommendation,
         },
     ]
     if asset.standard_reference is not None:
         properties.append(
-            {"name": "sentinel-ai:standardReference", "value": asset.standard_reference}
+            {"name": "sentinel-cbom:standardReference", "value": asset.standard_reference}
         )
     if asset.cert_signature_algorithm is not None:
         properties.append(
             {
-                "name": "sentinel-ai:certificateSignatureAlgorithm",
+                "name": "sentinel-cbom:certificateSignatureAlgorithm",
                 "value": asset.cert_signature_algorithm,
             }
         )
     if asset.cert_public_key_algorithm is not None:
         properties.append(
             {
-                "name": "sentinel-ai:certificatePublicKeyAlgorithm",
+                "name": "sentinel-cbom:certificatePublicKeyAlgorithm",
                 "value": asset.cert_public_key_algorithm,
             }
         )
     if asset.cert_public_key_size is not None:
         properties.append(
             {
-                "name": "sentinel-ai:certificatePublicKeySize",
+                "name": "sentinel-cbom:certificatePublicKeySize",
                 "value": str(asset.cert_public_key_size),
             }
         )
@@ -388,7 +388,7 @@ def _cyclonedx_component(asset: CBOMAsset) -> dict[str, Any]:
         }
     return {
         "type": "cryptographic-asset",
-        "bom-ref": f"urn:sentinel-ai:crypto:{reference}",
+        "bom-ref": f"urn:sentinel-cbom:crypto:{reference}",
         "name": asset.name,
         "description": asset.obsolescence_reason,
         "cryptoProperties": crypto_properties,

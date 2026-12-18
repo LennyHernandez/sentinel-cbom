@@ -9,13 +9,13 @@ from urllib.parse import SplitResult, urljoin, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict
 
-from sentinel_ai.core.execution import (
+from sentinel_cbom.core.execution import (
     BaseScanner,
     ScanResult,
     resolve_and_authorize_target,
 )
-from sentinel_ai.scope.authorization import ScopeManager
-from sentinel_ai.scope.target_validator import normalize_target
+from sentinel_cbom.scope.authorization import ScopeManager
+from sentinel_cbom.scope.target_validator import normalize_target
 
 _MAX_REDIRECTS = 5
 _MAX_RESPONSE_BYTES = 64 * 1024
@@ -346,7 +346,7 @@ def _request_once(
                 "Accept-Encoding": "identity",
                 "Connection": "close",
                 "Host": host_header,
-                "User-Agent": "SentinelAI-Audit/0.1",
+                "User-Agent": "Sentinel-CBOM-Audit/0.1",
             },
         )
         response = connection.getresponse()
