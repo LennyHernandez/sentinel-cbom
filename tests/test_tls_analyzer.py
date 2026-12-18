@@ -132,6 +132,9 @@ def test_tls_analyzer_runs_bounded_probes_after_scope_authorization(
     assert inventory_item.pqc_hybrid_status == "confirmed"
     assert inventory_item.cert_signature_algorithm is None
     assert inventory_item.crypto_agility_ready is False
+    assert inventory_item.asset_type == "protocol"
+    assert inventory_item.obsolescence_status == "modern"
+    assert inventory_item.standard_reference == "RFC 8446"
     assert probes == ["baseline", "TLSv1", "TLSv1.1", "weak-cipher"]
     assert len(probes) <= 5
     assert len(pq_commands) == 1

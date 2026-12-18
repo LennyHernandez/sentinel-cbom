@@ -213,6 +213,65 @@ def test_check_tls_adds_crypto_findings_and_posture_to_report(tmp_path, monkeypa
     assert "Hybrid post-quantum TLS group not confirmed" in html
 
 
+def test_cli_exports_cyclonedx_cbom_with_statused_assets(tmp_path, monkeypatch):
+    class FakeTLSAnalyzer:
+        def __init__(self, scope_manager):
+            self.scope_manager = scope_manager
+
+        def run(self, target, *, timeout_seconds):
+            analysis = TLSAnalysis(
+                target=target,
+                resolved_ip=target,
+                port=443,
+                status="established",
+                tls_version="TLSv1.3",
+                cipher_suite="TLS_AES_128_GCM_SHA256",
+                certificate_valid=True,
+                certificate_expired=False,
+                certificate_subject="commonName=localhost",
+                certificate_issuer="organizationName=Test CA",
+                certificate_expires_at="2030-12-31T23:59:59+00:00",
+                cert_signature_algorithm="ecdsa-with-SHA256",
+                cert_public_key_algorithm="id-ecPublicKey",
+                cert_public_key_size=256,
+                post_quantum_group="X25519MLKEM768",
+                post_quantum_status="negotiated",
+            )
+            return ScanResult(
+                scanner_name="tls",
+                target=target,
+                raw_output=analysis.model_dump_json(),
+                exit_code=0,
+            )
+
+    monkeypatch.setattr(cli, "TLSAnalyzer", FakeTLSAnalyzer)
+    html_output = tmp_path / "cbom-report.html"
+    cbom_output = tmp_path / "cbom.json"
+    args = _audit_args(html_output)
+    args.insert(args.index("--format"), "--check-tls")
+    args.extend(["--cbom-out", str(cbom_output)])
+
+    result = _RUNNER.invoke(cli.app, args)
+
+    assert result.exit_code == 0, result.output
+    bom = json.loads(cbom_output.read_text(encoding="utf-8"))
+    assert bom["bomFormat"] == "CycloneDX"
+    assert bom["specVersion"] == "1.6"
+    assert any(
+        component["cryptoProperties"]["assetType"] == "protocol"
+        for component in bom["components"]
+    )
+    assert any(
+        component["cryptoProperties"]["assetType"] == "certificate"
+        for component in bom["components"]
+    )
+    html = html_output.read_text(encoding="utf-8")
+    assert "Quantum-safe:" in html
+    assert "Status / Risk" in html
+    assert "quantum-safe" in html
+    assert "CycloneDX CBOM generated" in result.output
+
+
 def test_check_http_adds_header_posture_and_deterministic_findings(
     tmp_path,
     monkeypatch,

@@ -56,6 +56,9 @@ def render_html(
         raise ValueError("ZAP analysis target does not match the report target")
 
     severity_counts = Counter(finding.severity for finding in risk_report.findings)
+    cbom_status_counts = Counter(
+        asset.obsolescence_status for asset in risk_report.cbom_assets
+    )
     findings = tuple(
         {"risk": finding, "analysis": analysis}
         for finding, analysis in zip(
@@ -162,6 +165,18 @@ def render_html(
         },
         agility_breakdown=ai_analysis.agility_breakdown,
         crypto_inventory=risk_report.crypto_inventory,
+        cbom_assets=risk_report.cbom_assets,
+        cbom_status_counts={
+            status: cbom_status_counts.get(status, 0)
+            for status in (
+                "quantum-safe",
+                "modern",
+                "transitional",
+                "hndl-exposed",
+                "deprecated",
+                "vulnerable",
+            )
+        },
         discarded_evidence=risk_report.discarded_evidence,
         signature=signature,
         tls_posture=tls_posture,

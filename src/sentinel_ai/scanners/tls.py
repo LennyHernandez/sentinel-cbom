@@ -12,8 +12,10 @@ from typing import Literal
 
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
+from sentinel_ai.analysis.cbom import classify_obsolescence
+from sentinel_ai.analysis.models import CryptoInventoryItem
 from sentinel_ai.core.execution import (
     BaseScanner,
     ScanResult,
@@ -54,23 +56,6 @@ _PostQuantumStatus = Literal[
     "not_confirmed",
     "not_tested",
 ]
-
-
-class CryptoInventoryItem(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    target: str
-    port: int = Field(ge=1, le=65535)
-    tls_version: str | None
-    key_exchange_group: str | None
-    cipher_suite: str | None
-    cert_signature_algorithm: str | None
-    cert_public_key_algorithm: str | None
-    cert_public_key_size: int | None = None
-    cert_valid_until: str | None
-    cert_days_remaining: int | None
-    pqc_hybrid_status: Literal["confirmed", "not_confirmed", "client_unavailable"]
-    crypto_agility_ready: bool
 
 
 class TLSAnalysis(BaseModel):
@@ -664,6 +649,10 @@ def _crypto_inventory_item(
         if pqc_status == "confirmed"
         else _observed_key_exchange_group(probe_notes)
     )
+    asset_type = "protocol"
+    obsolescence_status, obsolescence_reason, standard_reference, recommendation = (
+        classify_obsolescence(asset_type, analysis.tls_version or "Unknown")
+    )
     return CryptoInventoryItem(
         target=analysis.target,
         port=analysis.port,
@@ -675,10 +664,16 @@ def _crypto_inventory_item(
         cert_public_key_size=analysis.cert_public_key_size,
         cert_valid_until=valid_until,
         cert_days_remaining=days_remaining,
+        cert_expired=analysis.certificate_expired,
         pqc_hybrid_status=pqc_status,
         crypto_agility_ready=(
             days_remaining is not None and 0 <= days_remaining <= 90
         ),
+        asset_type=asset_type,
+        obsolescence_status=obsolescence_status,
+        obsolescence_reason=obsolescence_reason,
+        standard_reference=standard_reference,
+        migration_recommendation=recommendation,
     )
 
 
@@ -690,7 +685,7 @@ def _observed_key_exchange_group(probe_notes: tuple[str, ...]) -> str | None:
             re.IGNORECASE,
         )
         if match is not None:
-            return match.group(1)
+            return match.group(1).rstrip(".,;:")
     return None
 
 

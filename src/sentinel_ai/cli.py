@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 import typer
 
 from sentinel_ai.analysis.ai_analyst import AIAnalyst
+from sentinel_ai.analysis.cbom import export_cyclonedx_cbom
 from sentinel_ai.analysis.diff import (
     compare_audits,
     render_diff_html,
@@ -117,6 +118,13 @@ def audit(
             help="Write the deterministic structured audit verdict as JSON.",
         ),
     ] = None,
+    cbom_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--cbom-out",
+            help="Export the cryptographic inventory as CycloneDX 1.6 JSON.",
+        ),
+    ] = None,
     sign_key: Annotated[
         Path | None,
         typer.Option(
@@ -225,6 +233,8 @@ def audit(
             verdict_payload["signature"] = signature.model_dump(mode="json")
         if json_out is not None:
             _write_json(verdict_payload, json_out)
+        if cbom_out is not None:
+            _write_json(export_cyclonedx_cbom(verdict_payload), cbom_out)
         html_content = render_html(
             risk_report,
             analysis,
@@ -244,6 +254,8 @@ def audit(
                 _write_html(html_content, html_path)
                 typer.secho(f"Warning: {exc}", fg=typer.colors.YELLOW, err=True)
                 typer.echo(f"HTML fallback report: {html_path}")
+                if cbom_out is not None:
+                    typer.echo(f"CycloneDX CBOM generated: {cbom_out}")
                 if signature is not None:
                     _echo_signature(signature)
                 return
@@ -253,6 +265,8 @@ def audit(
         typer.echo(f"Report generated: {written_path}")
         if json_out is not None:
             typer.echo(f"JSON verdict generated: {json_out}")
+        if cbom_out is not None:
+            typer.echo(f"CycloneDX CBOM generated: {cbom_out}")
         if signature is not None:
             _echo_signature(signature)
     except (OSError, PermissionError, ValueError, TypeError) as exc:

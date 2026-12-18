@@ -24,6 +24,10 @@
     .MEDIUM { color: #a16207; }
     .LOW { color: #1d4ed8; }
     .INFO { color: #475569; }
+    .quantum-safe, .modern { color: #166534; font-weight: 700; }
+    .transitional { color: #a16207; font-weight: 700; }
+    .hndl-exposed, .deprecated { color: #c2410c; font-weight: 700; }
+    .vulnerable { color: #991b1b; font-weight: 700; }
     .finding { break-inside: avoid; }
     code { overflow-wrap: anywhere; }
     footer { border-top: 1px solid #cbd5e1; margin-top: 2rem; padding-top: 1rem; }
@@ -127,20 +131,27 @@
 
   <section class="card" aria-labelledby="cbom-inventory">
     <h2 id="cbom-inventory">CBOM Inventory</h2>
-    {% if crypto_inventory %}
+    {% if cbom_assets %}
+    <div class="muted">
+      <strong>Quantum-safe:</strong> {{ cbom_status_counts["quantum-safe"] }} ·
+      <strong>Modern:</strong> {{ cbom_status_counts["modern"] }} ·
+      <strong>Transitional:</strong> {{ cbom_status_counts["transitional"] }} ·
+      <strong>HNDL-exposed:</strong> {{ cbom_status_counts["hndl-exposed"] }} ·
+      <strong>Deprecated / vulnerable:</strong> {{ cbom_status_counts["deprecated"] + cbom_status_counts["vulnerable"] }}
+    </div>
     <table class="cbom-inventory">
-      <thead><tr><th>Target</th><th>Port</th><th>TLS</th><th>Key exchange</th><th>Cipher</th><th>Certificate signature / key</th><th>Valid until / days</th><th>Hybrid PQC</th><th>Agility ready</th></tr></thead>
+      <thead><tr><th>Target</th><th>Port</th><th>Asset type</th><th>Primitive</th><th>Status / Risk</th><th>Reason</th><th>Standard</th><th>Migration recommendation</th></tr></thead>
       <tbody>
-      {% for item in crypto_inventory %}
+      {% for item in cbom_assets %}
         <tr>
-          <td>{{ item.target }}</td><td>{{ item.port }}</td>
-          <td>{{ item.tls_version or "Unknown" }}</td>
-          <td>{{ item.key_exchange_group or "Not confirmed" }}</td>
-          <td>{{ item.cipher_suite or "Unknown" }}</td>
-          <td>{{ item.cert_signature_algorithm or "Unknown" }} / {{ item.cert_public_key_algorithm or "Unknown" }}{% if item.cert_public_key_size %} ({{ item.cert_public_key_size }} bits){% endif %}</td>
-          <td>{{ item.cert_valid_until or "Unknown" }} / {{ item.cert_days_remaining if item.cert_days_remaining is not none else "Unknown" }}</td>
-          <td>{{ item.pqc_hybrid_status }}</td>
-          <td>{{ "Yes" if item.crypto_agility_ready else "No" }}</td>
+          <td>{{ item.target }}</td>
+          <td>{{ item.port }}</td>
+          <td>{{ item.asset_type }}</td>
+          <td>{{ item.name }}</td>
+          <td class="{{ item.obsolescence_status }}">{{ item.obsolescence_status }}</td>
+          <td>{{ item.obsolescence_reason }}</td>
+          <td>{{ item.standard_reference or "Not specified" }}</td>
+          <td>{{ item.migration_recommendation }}</td>
         </tr>
       {% endfor %}
       </tbody>

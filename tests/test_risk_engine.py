@@ -294,12 +294,19 @@ def test_crypto_posture_does_not_confirm_a_different_hybrid_group():
     report = RiskEngine().evaluate(
         _evidence(),
         _tls_analysis(
-            post_quantum_status="negotiated",
+            post_quantum_status="not_confirmed",
             post_quantum_group="X25519",
+            probe_notes=("OpenSSL reported negotiated TLS1.3 group: X25519.",),
         ),
     )
 
     assert report.crypto_inventory[0].pqc_hybrid_status == "not_confirmed"
+    assert report.crypto_inventory[0].key_exchange_group == "X25519"
+    assert any(
+        asset.asset_type == "key-exchange"
+        and asset.obsolescence_status == "hndl-exposed"
+        for asset in report.cbom_assets
+    )
     assert any(
         finding.rule_id == "tls_pq_group_unconfirmed"
         for finding in report.findings

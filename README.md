@@ -83,6 +83,16 @@ The independent **Crypto Agility Score (0–100)** scores certificate rotation,
 legacy TLS support, certificate key strength, and modern/hybrid negotiation.
 Historical diffs show both score deltas and classify matching endpoints as
 `migrated_to_pqc`, `legacy_tls_remediated`, `regressed`, or `unchanged`.
+The audit can also export an advanced CBOM as CycloneDX 1.6 JSON, with
+deterministic obsolescence classifications and migration recommendations:
+
+```powershell
+sentinel-ai audit --target scanme.nmap.org --profile examples/perfil_rapido.yaml --nmap-xml examples/sample_nmap.xml --check-tls --json-out reports/audit.json --cbom-out reports/cbom.cdx.json
+```
+
+The CBOM identifies deprecated TLS 1.0/1.1, transitional TLS 1.2, modern TLS
+1.3, classical versus ML-KEM hybrid key exchange, weak SHA-1/RSA primitives,
+and certificate expiration risk.
 
 Generate an Ed25519 key pair, sign an exported verdict, and verify its
 integrity and authorship:
@@ -232,7 +242,3 @@ python -m pip install -e ".[dev]"
 pytest
 ruff check .
 ```
-
-## License
-
-No license has been selected yet. Add one before redistributing this project.

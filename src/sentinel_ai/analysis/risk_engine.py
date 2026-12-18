@@ -7,15 +7,20 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from sentinel_ai.analysis.cbom import build_cbom_assets, classify_obsolescence
 from sentinel_ai.analysis.evidence import (
     DiscardedEvidence,
     EvidenceRecord,
     HostEvidence,
     PortEvidence,
 )
-from sentinel_ai.analysis.models import ScoreBreakdownItem
+from sentinel_ai.analysis.models import (
+    CBOMAsset,
+    CryptoInventoryItem,
+    ScoreBreakdownItem,
+)
 from sentinel_ai.scanners.httpx import HTTPXAnalysis
-from sentinel_ai.scanners.tls import CryptoInventoryItem, TLSAnalysis
+from sentinel_ai.scanners.tls import TLSAnalysis
 from sentinel_ai.scanners.zap import ZAPAlert, ZAPAnalysis
 
 
@@ -73,6 +78,7 @@ class RiskReport(BaseModel):
     ] | None = None
     crypto_posture_assessed: bool = False
     crypto_inventory: tuple[CryptoInventoryItem, ...] = ()
+    cbom_assets: tuple[CBOMAsset, ...] = ()
     score_breakdown: tuple[ScoreBreakdownItem, ...] = ()
     crypto_agility_score: int = Field(default=0, ge=0, le=100)
     crypto_agility_label: Literal[
@@ -236,6 +242,7 @@ class RiskEngine:
         crypto_inventory = (
             _crypto_inventory(tls_analysis) if tls_analysis is not None else ()
         )
+        cbom_assets = build_cbom_assets(crypto_inventory)
         crypto_score, crypto_label, score_breakdown = _crypto_posture(
             tls_analysis,
             crypto_inventory,
@@ -251,6 +258,7 @@ class RiskEngine:
             crypto_posture_label=crypto_label,
             crypto_posture_assessed=tls_analysis is not None,
             crypto_inventory=crypto_inventory,
+            cbom_assets=cbom_assets,
             score_breakdown=score_breakdown,
             crypto_agility_score=agility_score,
             crypto_agility_label=agility_label,
@@ -704,26 +712,54 @@ def _crypto_inventory(analysis: TLSAnalysis) -> tuple[CryptoInventoryItem, ...]:
             days_remaining = (expires_at - datetime.now(UTC)).days
         except (OverflowError, ValueError):
             days_remaining = None
+    tls_version = analysis.tls_version
+    status_label, reason, reference, recommendation = classify_obsolescence(
+        "protocol",
+        tls_version or "Unknown",
+    )
+    key_exchange_group = (
+        analysis.post_quantum_group
+        if status == "confirmed"
+        else _observed_key_exchange_group(analysis)
+    )
     return (
         CryptoInventoryItem(
             target=analysis.target,
             port=analysis.port,
-            tls_version=analysis.tls_version,
-            key_exchange_group=(
-                analysis.post_quantum_group if status == "confirmed" else None
-            ),
+            tls_version=tls_version,
+            key_exchange_group=key_exchange_group,
             cipher_suite=analysis.cipher_suite,
             cert_signature_algorithm=analysis.cert_signature_algorithm,
             cert_public_key_algorithm=analysis.cert_public_key_algorithm,
             cert_public_key_size=analysis.cert_public_key_size,
             cert_valid_until=analysis.certificate_expires_at,
             cert_days_remaining=days_remaining,
+            cert_expired=analysis.certificate_expired,
             pqc_hybrid_status=status,
             crypto_agility_ready=(
                 days_remaining is not None and 0 <= days_remaining <= 90
             ),
+            asset_type="protocol",
+            obsolescence_status=status_label,
+            obsolescence_reason=reason,
+            standard_reference=reference,
+            migration_recommendation=recommendation,
         ),
     )
+
+
+def _observed_key_exchange_group(analysis: TLSAnalysis) -> str | None:
+    if analysis.post_quantum_status != "not_confirmed":
+        return None
+    for note in analysis.probe_notes:
+        match = re.search(
+            r"negotiated tls1\.3 group:\s*([A-Za-z0-9._-]+)",
+            note,
+            re.IGNORECASE,
+        )
+        if match is not None:
+            return match.group(1).rstrip(".,;:")
+    return None
 
 
 def _crypto_posture(
